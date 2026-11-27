@@ -1,10 +1,10 @@
 import {
- atGrid,directionFor,drivingSurface,IDLE_INPUT,isWalkway,nextRaceGate,sanitizeInput,surfacePace,
- type Course,type KartPhase,type KartPlayer,type KartSnapshot,type MovementInput,type RaceStanding,
+ atGrid,directionFor,drivingSurface,IDLE_INPUT,isWalkway,nextRaceGate,sanitizeInput,stepKartJump,surfacePace,
+ type Course,type KartFlight,type KartPhase,type KartPlayer,type KartSnapshot,type MovementInput,type RaceStanding,
 } from '@pixelhub/shared';
 
 const COUNTDOWN_MS=3000,LAPS=2,MAX_RACERS=8;
-type Entrant=KartPlayer & {input:MovementInput;inputAt:number;racing:boolean};
+type Entrant=KartPlayer & {input:MovementInput;inputAt:number;racing:boolean;flight?:KartFlight};
 export class KartRace{
  private entrants=new Map<string,Entrant>();
  private finishes:RaceStanding[]=[];
@@ -15,7 +15,7 @@ export class KartRace{
  constructor(readonly course:Course,private readonly now=()=>Date.now()){}
  join(id:string,name:string){
   const p=this.course.approach[0];
-  this.entrants.set(id,{id,name,x:p.x,y:p.y,angle:-Math.PI/2,boost:0,lap:0,gate:0,
+  this.entrants.set(id,{id,name,x:p.x,y:p.y,angle:-Math.PI/2,boost:0,lift:0,lap:0,gate:0,
    mounted:false,finished:false,input:IDLE_INPUT,inputAt:0,racing:false});
   if(!this.host)this.host=id;
  }
@@ -49,10 +49,10 @@ export class KartRace{
  private mounted(){return [...this.entrants.values()].filter(p=>p.mounted);}
  private grid(p:Entrant,slot:number){
   const row=Math.floor(slot/2);
-  p.x=this.course.grid.x+row*9;p.y=this.course.grid.y+(slot%2?8:-8);
+  p.x=this.course.grid.x-row*9;p.y=this.course.grid.y+(slot%2?8:-8);
   // Keep the back rows in-bounds on courses where the straight is shorter.
   if(drivingSurface(this.course,p.x,p.y)==='blocked'){p.x=this.course.grid.x;p.y=this.course.grid.y;}
-  p.angle=Math.PI;p.boost=0;p.lap=0;p.gate=0;p.input=IDLE_INPUT;
+  p.angle=0;p.boost=0;p.flight=undefined;p.lift=0;p.lap=0;p.gate=0;p.input=IDLE_INPUT;
  }
  tick(ms:number):RaceStanding[]|null{
   const now=this.now(),dt=Math.min(75,Math.max(0,ms))/1000;
@@ -86,10 +86,15 @@ export class KartRace{
  private drive(p:Entrant,dt:number,now:number){
   const {dx,dy}=this.direction(p,now);
   p.boost=Math.max(0,p.boost-dt);
-  if(!dx&&!dy)return;
-  p.angle=Math.atan2(dy,dx);
   const old={x:p.x,y:p.y},surface=drivingSurface(this.course,p.x,p.y);
   const speed=151*surfacePace[surface]+(surface==='asphalt'&&p.boost>0?74:0);
+  const jump=stepKartJump(this.course,p.flight,p,dx,dy,dt,speed);
+  if(jump){
+   p.x=jump.x;p.y=jump.y;p.lift=jump.lift;p.flight=jump.flight;p.angle=Math.PI;
+   return; // Airborne movement cannot advance checkpoints.
+  }
+  if(!dx&&!dy)return;
+  p.angle=Math.atan2(dy,dx);
   const nx=p.x+dx*dt*speed,ny=p.y+dy*dt*speed;
   if(drivingSurface(this.course,nx,p.y)!=='blocked')p.x=nx;
   if(drivingSurface(this.course,p.x,ny)!=='blocked')p.y=ny;
@@ -112,7 +117,7 @@ export class KartRace{
   return {phase:this.phase,host:this.host,countdown:Math.max(0,Math.ceil((this.starts-now)/1000)),
    elapsed:Math.max(0,(now-this.starts)/1000)*(this.phase==='race'?1:0),
    canStart:(this.phase==='lobby'||this.phase==='podium')&&this.mounted().length>=2,
-   drivers:[...this.entrants.values()].map(({id,name,x,y,angle,boost,lap,gate,mounted,finished})=>
-    ({id,name,x,y,angle,boost,lap,gate,mounted,finished})),podium:this.phase==='podium'?this.finishes.slice(0,3):[]};
+   drivers:[...this.entrants.values()].map(({id,name,x,y,angle,boost,lift,lap,gate,mounted,finished})=>
+    ({id,name,x,y,angle,boost,lift,lap,gate,mounted,finished})),podium:this.phase==='podium'?this.finishes.slice(0,3):[]};
  }
 }

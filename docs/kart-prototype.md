@@ -5,26 +5,21 @@ from the join screen, **Grand Prix** from the office sidebar, or open `/kart.htm
 You do not need Colyseus or LiveKit to race.
 
 - **Harbor Loop:** the original harbor circuit.
-- **Ember Keep:** a castle circuit with a lava moat and bends.
-- **Seaside Sprint:** a beach circuit with a coastal S-bend and an infield chicane.
+- **Ember Keep:** a fortress circuit with blazing braziers and a lava moat.
+- **Seaside Sprint:** a tropical island with a coastal S-bend, lagoon, and two marked water jumps. Line up with the orange ramps on the top straight and hold left to launch; you cannot steer midair.
 
-Pick a circuit. Walk along the marked path from Entry to the Grandstand
-or follow it to Grid / Start at the bottom of each course. WASD, arrow keys, or the on-screen controls work
+Pick a circuit. Walk from Entry to Grid / Start on the marked path at the bottom of each course. Start to the right and race counterclockwise. WASD, arrow keys, or the on-screen controls work
 for walking and driving. Press X or use Mount kart when close to the grid.
 Practice freely, or start a timed two-lap run. Each lap requires passing the marked checkpoints in order. Grass, ash and sand slow the kart; water, lava and large scenery block it. Finish to visit the podium and start a rematch. The fastest ten valid finishes per local calendar week, month, year and all time are shown separately for each course in this browser. The sound toggle controls the
 synthesised engine and the countdown, start, boost and finish cues.
 
-This is a solo prototype. The grandstands and spectator entrances are part
-of the playable map, but there are no networked spectators, shared
-leaderboard, or multiplayer yet. The art and audio are original and
-generated in code.
+The empty grandstands are scenery only, with no access path. The art and audio are original and generated in code.
 
 ## Multiplayer
 Start the usual PixelHub backend and client together (`pnpm dev`). Pick
 the same track in at least two browsers and enter a driver name, then select
 **Join race room**. Walk to the grid and press X. The host starts once at
-least two drivers are staged; up to eight can race. Others can walk to
-the grandstand, including players who arrive mid-race.
+least two drivers are staged; up to eight can race. Others can watch without joining the active race, including players who arrive mid-race.
 
 The room owns movement, ordered checkpoint validation, elapsed time and
 the top three places. A race goes to the podium when all finish or the

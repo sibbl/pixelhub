@@ -8,6 +8,7 @@ export * from './proximityAudio';
 export * from './validation';
 export * from './rateLimit';
 export * from './kart/courses';
+export * from './kart/jumps';
 export * from './kart/rules';
 export * from './kart/scores';
 export * from './kart/protocol';

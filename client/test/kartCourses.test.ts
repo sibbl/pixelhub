@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {atGrid,courses,drivingSurface,isRoad,isWalkway,nextRaceGate,spectatorRoute,surfacePace} from '../src/kart/courses';
+import {atGrid,courses,drivingSurface,isRoad,isWalkway,nextRaceGate,surfacePace} from '../src/kart/courses';
 
 describe.each(courses)('$name', course => {
   it('keeps the whole boost inside driveable asphalt', () => {
@@ -8,18 +8,21 @@ describe.each(courses)('$name', course => {
         for (let dy=-b.h/2;dy<=b.h/2;dy++)
           expect(isRoad(course,b.x+dx,b.y+dy,-6)).toBe(true);
   });
-  it('has a connected entry, grid and grandstand without mounting from the entry', () => {
-    for(const path of [course.approach,spectatorRoute(course)])
-      for(let i=1;i<path.length;i++)
-        for(let t=0;t<=1;t+=.05)
-          expect(isWalkway(course,path[i-1].x+(path[i].x-path[i-1].x)*t,path[i-1].y+(path[i].y-path[i-1].y)*t)).toBe(true);
+  it('connects only the entry and grid; the grandstand has no walkway', () => {
+    const path=course.approach;
+    for(let i=1;i<path.length;i++)
+      for(let t=0;t<=1;t+=.05)
+        expect(isWalkway(course,path[i-1].x+(path[i].x-path[i-1].x)*t,path[i-1].y+(path[i].y-path[i-1].y)*t)).toBe(true);
+    expect(isWalkway(course,course.stand.x,course.stand.y+23)).toBe(false);
+    expect(isWalkway(course,course.grid.x,course.grid.y-35)).toBe(false);
     expect(atGrid(course,course.approach[0].x,course.approach[0].y)).toBe(false);
     expect(atGrid(course,course.grid.x,course.grid.y)).toBe(true);
     expect(isRoad(course,course.grid.x,course.grid.y,-5)).toBe(true);
     const start=course.gates[course.gates.length-1];
     expect(start.y).toBeGreaterThan(300);
-    expect(start.direction).toBe('west');
-    expect(course.grid.x).toBeGreaterThan(start.x);
+    expect(start.direction).toBe('east');
+    for(const b of course.boosts)expect(b.angle).toBe(b.y>200?0:Math.PI);
+    expect(course.grid.x).toBeLessThan(start.x);
     expect(course.approach[0].y).toBeGreaterThan(start.y);
   });
   it('only accepts gates in order, crossed in the correct direction', () => {
@@ -36,10 +39,11 @@ describe.each(courses)('$name', course => {
     }
     expect(next).toBe(0);
     const finish=course.gates[course.gates.length-1];
-    expect(nextRaceGate(course,0,{x:finish.x+3,y:finish.y},{x:finish.x-3,y:finish.y})).toEqual({next:0,lap:false});
+    expect(nextRaceGate(course,0,{x:finish.x-3,y:finish.y},{x:finish.x+3,y:finish.y})).toEqual({next:0,lap:false});
   });
   it('blocks obstacles and slows non-road surfaces',()=>{
     expect(drivingSurface(course,course.grid.x,course.grid.y)).toBe('asphalt');
+    expect(drivingSurface(course,course.stand.x,course.stand.y)).toBe('blocked');
     for(const tree of course.barriers)expect(drivingSurface(course,tree.x,tree.y)).toBe('blocked');
     expect(surfacePace.grass).toBeLessThan(surfacePace.asphalt);
     expect(surfacePace.ash).toBeLessThan(surfacePace.asphalt);
