@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import {createKartAudio} from './kartAudio';
-import {insideRoad, advanceGate, type RaceGate} from './rules';
+import {insideRoad, advanceGate, boostTiles, type RaceGate} from './rules';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#track')!;
 const c=canvas.getContext('2d')!;
@@ -15,7 +15,6 @@ const floorRandom=(x:number,y:number)=>((Math.imul(x+321,73856093)^Math.imul(y+4
 const roadColors=['#555364','#595668','#514e60','#555365'];
 const grassColors=['#275044','#2d5645','#315a48','#2a5344','#365f48'];
 const waterColors=['#1d5669','#1c596d','#206076','#245a72'];
-const boostTiles=[{x:488,y:61,w:28,h:26,angle:0},{x:98,y:341,w:34,h:26,angle:Math.PI}];
 const cones=[{x:387,y:60},{x:558,y:269},{x:452,y:325},{x:194,y:351},{x:91,y:133}];
 let audio:ReturnType<typeof createKartAudio>|undefined;
 let x=304,y=61,angle=0,boost=0,elapsed=0,countdown=0,lastCount=0,blockedFlash=0;
