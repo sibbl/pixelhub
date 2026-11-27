@@ -33,10 +33,10 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
  const t=theme[course.id];const accent=course.accent;
  b.imageSmoothingEnabled=false;
  for(let y=0;y<400;y+=4)for(let x=0;x<640;x+=4){
-  const r=random(x,y),isWater=isWater(course,x,y),road=isRoad(course,x,y),edge=!road&&isRoad(course,x,y,5);
-  const colors=road?t.road:isWater?t.water:t.base;
+  const r=random(x,y),wet=isWater(course,x,y),road=isRoad(course,x,y),edge=!road&&isRoad(course,x,y,5);
+  const colors=road?t.road:wet?t.water:t.base;
   box(b,x,y,4,4,edge?((Math.floor((x+y)/10)%2)?t.curb:'#f4ddbb'):colors[r%colors.length]);
-  if(!road&&!edge&&isWater&&r<11)box(b,x,y+2,5,1,course.id==='castle'?'#ed8050':'#6db8ae');
+  if(!road&&!edge&&wet&&r<11)box(b,x,y+2,5,1,course.id==='castle'?'#ed8050':'#6db8ae');
  }
  // The walkers' approach and the separate spectator branch sit above the scenery.
  const safeProp=(x:number,y:number)=>!isRoad(course,x,y,15)&&!isWater(course,x,y)&&

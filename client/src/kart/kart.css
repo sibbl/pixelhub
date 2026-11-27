@@ -18,3 +18,8 @@
 #scores li{font-size:11px;padding:5px 4px 5px 0;border-bottom:1px solid #344353}#scores li:last-child{border:none}
 .score-row{display:flex;justify-content:space-between;gap:10px}.score-time{color:#f5f8e5;font-weight:900;font-variant-numeric:tabular-nums}
 @media(pointer:coarse){.controls kbd{display:none}.controls>div::before{content:"Use arrows below";font-size:10px}}
+
+.online{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 auto 8px;padding:6px 8px;border:1px solid #465363;border-radius:5px;background:#18222f;color:#d5deea}
+.online label{color:#dfff78;font-size:10px;text-transform:uppercase}.online input{min-width:80px;width:125px;background:#101722;color:#f6f4e8;border:1px solid #556175;border-radius:4px;padding:6px;font:11px ui-monospace,monospace}
+.online button{padding:6px 8px;font-size:10px}.online span{font-size:10px;color:#b5c4ce;margin-left:auto}
+.score-name{flex:1}.online:focus-within{border-color:#768b8e}

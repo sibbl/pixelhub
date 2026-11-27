@@ -3,6 +3,11 @@
 <body><main>
 <header><a href="/" class="brand">PIXEL<span>HUB</span></a><span class="prototype">ARCADE LAB / 01</span></header>
 <section class="heading"><div><p class="eyebrow">◆ PIXELHUB ARCADE</p><h1>GRAND <em>PRIX</em></h1><p>Enter on foot. Find the grid. Race two laps.</p></div><button id="mute" type="button" aria-pressed="false">♫ Sound on</button></section>
+<form id="online" class="online">
+  <label for="driver-name">Multiplayer</label><input id="driver-name" maxlength="20" required autocomplete="nickname" placeholder="Driver name">
+  <button id="online-connect" type="submit">Join race room</button>
+  <span id="online-status" role="status">Solo practice</span>
+</form>
 <nav id="courses" class="courses" aria-label="Race tracks"></nav>
 <section class="cabinet" aria-label="Kart racing">
 <canvas id="track" width="640" height="400" aria-label="Harbor Loop racetrack" tabindex="0"></canvas>

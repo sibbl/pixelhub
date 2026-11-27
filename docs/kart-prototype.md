@@ -18,3 +18,20 @@ This is a solo prototype. The grandstands and spectator entrances are part
 of the playable map, but there are no networked spectators, shared
 leaderboard, or multiplayer yet. The art and audio are original and
 generated in code.
+
+## Multiplayer
+Start the usual PixelHub backend and client together (`pnpm dev`). Pick
+the same track in at least two browsers and enter a driver name, then select
+**Join race room**. Walk to the grid and press X. The host starts once at
+least two drivers are staged; up to eight can race. Others can walk to
+the grandstand, including players who arrive mid-race.
+
+The room owns movement, ordered checkpoint validation, elapsed time and
+the top three places. A race goes to the podium when all finish or the
+finish window expires. The host can select **Rematch** from the podium.
+Shared top tens are calculated per course and server calendar week
+(Monday start), month, year and lifetime, and retained in one server-side
+JSON file. Set `PIXELHUB_KART_SCORES_FILE` to choose a writable persistent
+location. The solo board is separate and stays in the browser. The
+bundled Mac preview is bound to loopback; use separate browser tabs on
+the same Mac to try multiplayer without making the room public.
