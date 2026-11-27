@@ -144,3 +144,17 @@ describe('setupTouchControls on a coarse-pointer (touch) device', () => {
     expect(controls.read()).toEqual({ up: false, down: false, left: false, right: true });
   });
 });
+
+it('clears a drag when capture is lost and does not reuse the pointer', () => {
+  mockPointerCoarse(true);
+  const onStart = vi.fn();
+  const controls = setupTouchControls(onStart);
+  const root = joystickRoot();
+  stubGeometry(root);
+  root.dispatchEvent(pointerEvent('pointerdown', { pointerId: 1, clientX: 145, clientY: 555 }));
+  expect(onStart).toHaveBeenCalledOnce();
+  expect(controls.read().right).toBe(true);
+  root.dispatchEvent(pointerEvent('lostpointercapture', { pointerId: 1, clientX: 145, clientY: 555 }));
+  root.dispatchEvent(pointerEvent('pointermove', { pointerId: 1, clientX: 145, clientY: 555 }));
+  expect(controls.read()).toEqual({ up: false, down: false, left: false, right: false });
+});

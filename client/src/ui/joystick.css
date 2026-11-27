@@ -1,0 +1,35 @@
+.joystick {
+  width: 110px;
+  height: 110px;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.joystick.hidden {
+  display: none;
+}
+
+.joystick__base {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(33, 26, 43, 0.55);
+  border: 2px solid rgba(242, 234, 216, 0.25);
+  backdrop-filter: blur(2px);
+}
+
+.joystick__knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--accent-hover);
+  transition: transform 0.05s linear;
+  will-change: transform;
+}

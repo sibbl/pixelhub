@@ -8,7 +8,7 @@ You do not need Colyseus or LiveKit to race.
 - **Ember Keep:** a fortress circuit with blazing braziers and a lava moat.
 - **Seaside Sprint:** a tropical island with a coastal S-bend, lagoon, and two marked water jumps. Line up with the orange ramps on the top straight and hold left to launch; you cannot steer midair.
 
-Pick a circuit. Walk from Entry to Grid / Start on the marked path at the bottom of each course. Start to the right and race counterclockwise. WASD, arrow keys, or the on-screen controls work
+Pick a circuit. Walk from Entry to Grid / Start on the marked path at the bottom of each course. Start to the right and race counterclockwise. WASD, arrow keys, or the same on-screen joystick as in the office work
 for walking and driving. Press X or use Mount kart when close to the grid.
 Practice freely, or start a timed two-lap run. Each lap requires passing the marked checkpoints in order. Grass, ash and sand slow the kart; water, lava and large scenery block it. Finish to visit the podium and start a rematch. The fastest ten valid finishes per local calendar week, month, year and all time are shown separately for each course in this browser. The sound toggle controls the
 synthesised engine and the countdown, start, boost and finish cues.

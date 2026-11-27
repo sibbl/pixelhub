@@ -10,6 +10,8 @@ const MAX_RADIUS = 40;
 export interface TouchControls {
   /** Current movement input from the on-screen joystick (IDLE_INPUT when untouched). */
   read(): MovementInput;
+  /** Cancels the current drag, for example when changing scenes. */
+  reset(): void;
 }
 
 const getElement = <T extends HTMLElement>(id: string): T | null => document.getElementById(id) as T | null;
@@ -19,12 +21,12 @@ const getElement = <T extends HTMLElement>(id: string): T | null => document.get
  * coarse-pointer inputs (touch/stylus primary), so it never appears for
  * mouse/keyboard players and never competes with WASD.
  */
-export function setupTouchControls(): TouchControls {
+export function setupTouchControls(onStart?: () => void): TouchControls {
   const root = getElement<HTMLDivElement>('touch-joystick');
   const knob = root?.querySelector<HTMLDivElement>('.joystick__knob') ?? null;
 
   if (!root || !knob || !window.matchMedia('(pointer: coarse)').matches) {
-    return { read: () => IDLE_INPUT };
+    return { read: () => IDLE_INPUT, reset: () => {} };
   }
 
   root.classList.remove('hidden');
@@ -67,8 +69,10 @@ export function setupTouchControls(): TouchControls {
     if (activePointerId !== null) {
       return;
     }
+    if (event.pointerType && event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
     activePointerId = event.pointerId;
     root.setPointerCapture(activePointerId);
+    onStart?.();
     const rect = root.getBoundingClientRect();
     originX = rect.left + rect.width / 2;
     originY = rect.top + rect.height / 2;
@@ -84,21 +88,32 @@ export function setupTouchControls(): TouchControls {
     event.preventDefault();
   };
 
-  const endTouch = (event: PointerEvent): void => {
-    if (event.pointerId !== activePointerId) {
-      return;
-    }
+  const reset = (): void => {
+    const pointerId = activePointerId;
     activePointerId = null;
     input = IDLE_INPUT;
     resetKnob();
+    if (pointerId !== null && root.hasPointerCapture?.(pointerId)) {
+      root.releasePointerCapture(pointerId);
+    }
+  };
+
+  const endTouch = (event: PointerEvent): void => {
+    if (event.pointerId === activePointerId) reset();
   };
 
   root.addEventListener('pointerdown', beginTouch);
   root.addEventListener('pointermove', continueTouch);
   root.addEventListener('pointerup', endTouch);
   root.addEventListener('pointercancel', endTouch);
+  root.addEventListener('lostpointercapture', endTouch);
+  window.addEventListener('blur', reset);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) reset();
+  });
 
   return {
     read: () => input,
+    reset,
   };
 }

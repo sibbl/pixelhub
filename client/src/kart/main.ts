@@ -7,6 +7,7 @@ import {compactScores,topScores,validScores,type Period,type Score} from './scor
 import type {KartBoards,KartSnapshot,RankedKartScore} from '@pixelhub/shared';
 import {Client,type Room} from 'colyseus.js';
 import {buildEndpoint} from '../net/connection';
+import {setupTouchControls} from '../ui/touchControls';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#track')!;
 const c=canvas.getContext('2d')!;
@@ -16,6 +17,16 @@ const status=document.querySelector<HTMLElement>('#status')!;
 const map=document.createElement('canvas'); map.width=640;map.height=400;
 const b=map.getContext('2d')!;
 const keys=new Set<string>();
+const touch=setupTouchControls(sound);
+function drivingInput(){
+ const stick=touch.read();
+ return {
+  left:stick.left||keys.has('ArrowLeft')||keys.has('a'),
+  right:stick.right||keys.has('ArrowRight')||keys.has('d'),
+  up:stick.up||keys.has('ArrowUp')||keys.has('w'),
+  down:stick.down||keys.has('ArrowDown')||keys.has('s'),
+ };
+}
 const onlineForm=document.querySelector<HTMLFormElement>('#online')!;
 const onlineName=document.querySelector<HTMLInputElement>('#driver-name')!;
 const onlineButton=document.querySelector<HTMLButtonElement>('#online-connect')!;
@@ -76,7 +87,7 @@ for(const btn of periodButtons)btn.addEventListener('click',()=>{
 });
 function enter(next:Course){
  course=next;best=readBest(next);scores=readScores(next);phase='walk';x=course.approach[0].x;y=course.approach[0].y;
- elapsed=0;laps=0;boost=0;flight=undefined;lift=0;checkpoints=0;keys.clear();audio?.drive(0,0,false);
+ elapsed=0;laps=0;boost=0;flight=undefined;lift=0;checkpoints=0;keys.clear();touch.reset();audio?.drive(0,0,false);
  isNear=false;paintCourse(b,course);courseName.textContent=course.name.toUpperCase();
  canvas.setAttribute('aria-label',course.name+' racetrack');
  document.documentElement.style.setProperty('--course-accent',course.accent);
@@ -103,7 +114,7 @@ async function joinOnline(){
  try{
   const next=await new Client(buildEndpoint()).joinOrCreate('kart',{name,course:expected});
   if(generation!==connectionGeneration||course.id!==expected){await next.leave();return;}
-  room=next;joining=false;previousCountdown=0;keys.clear();onlineButton.disabled=false;
+  room=next;joining=false;previousCountdown=0;keys.clear();touch.reset();onlineButton.disabled=false;
   onlineButton.textContent='Leave race room';onlineName.disabled=true;onlineStatus.textContent='Finding the other drivers…';
   next.onMessage('race',(snapshot:KartSnapshot)=>{if(room===next)applySnapshot(snapshot);});
   next.onMessage('leaderboard',(scores:KartBoards)=>{if(room===next){serverScores=scores;renderScores();}});
@@ -130,17 +141,15 @@ function applySnapshot(snapshot:KartSnapshot){
  if(snapshot.phase==='countdown'&&countdown!==previousCountdown){audio?.cue('tick');previousCountdown=countdown;}
  if(previous==='countdown'&&snapshot.phase==='race')audio?.cue('go');
  if(previous==='race'&&snapshot.phase==='podium')audio?.cue('finish');
- const motion=keys.size>0&&me.mounted&&snapshot.phase==='race';
+ const {left,right,up,down}=drivingInput();
+ const motion=(left!==right||up!==down)&&me.mounted&&snapshot.phase==='race';
  audio?.drive(motion?(boost>0?1:.6):0,motion ? .8 : 0,me.mounted&&snapshot.phase==='race'&&!me.finished);
  const racers=snapshot.drivers.filter(x=>x.mounted).length;
  const detail=snapshot.phase==='lobby'?racers+'/8 on grid':snapshot.phase==='podium'?'Podium':racers+' racing';
  onlineStatus.textContent=snapshot.drivers.length+' online · '+detail;
  updateStatus();
 }
-setInterval(()=>{if(room)room.send('input',{
- left:keys.has('ArrowLeft')||keys.has('a'),right:keys.has('ArrowRight')||keys.has('d'),
- up:keys.has('ArrowUp')||keys.has('w'),down:keys.has('ArrowDown')||keys.has('s'),
-});},80);
+setInterval(()=>{if(room)room.send('input',drivingInput());},80);
 function sound(){try{audio??=createKartAudio();audio.mute(muted);void audio.resume().catch(()=>{});}catch{/* game remains playable without sound */}}
 function reset(next:'countdown'|'practice'){x=course.grid.x;y=course.grid.y;angle=0;boost=0;flight=undefined;lift=0;blockedFlash=0;groundedBoost=false;checkpoints=0;laps=0;elapsed=0;countdown=3;lastCount=3;phase=next;if(next==='countdown')audio?.cue('tick');updateStatus();}
 function updateStatus(){
@@ -226,7 +235,7 @@ function paint(){
  canvas.dataset.course=course.id;canvas.dataset.position=x.toFixed(2)+','+y.toFixed(2);canvas.dataset.phase=phase;canvas.dataset.laps=String(laps);canvas.dataset.checkpoints=String(checkpoints);canvas.dataset.boost=String(boost>0);canvas.dataset.surface=drivingSurface(course,x,y);canvas.dataset.airborne=String(!!flight||lift>0);
 }
 function move(dt:number) {
- const left=keys.has('ArrowLeft')||keys.has('a'),right=keys.has('ArrowRight')||keys.has('d'),up=keys.has('ArrowUp')||keys.has('w'),down=keys.has('ArrowDown')||keys.has('s');
+ const {left,right,up,down}=drivingInput();
  const dx=Number(right)-Number(left),dy=Number(down)-Number(up),mag=Math.hypot(dx,dy);
  boost=Math.max(0,boost-dt);blockedFlash=Math.max(0,blockedFlash-dt);
  if(phase==='walk'){
@@ -294,7 +303,6 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>keys.delete(norm(e.key)));
 window.addEventListener('blur',()=>keys.clear());
-document.querySelectorAll<HTMLButtonElement>('[data-key]').forEach(bl=>{const k=bl.dataset.key!;bl.addEventListener('pointerdown',e=>{bl.setPointerCapture(e.pointerId);sound();keys.add(k);});for(const event of ['pointerup','pointercancel','lostpointercapture'])bl.addEventListener(event,()=>keys.delete(k));});
 race.addEventListener('click',()=>action());
 mute.addEventListener('click',()=>{muted=!muted;sound();mute.setAttribute('aria-pressed',String(muted));mute.textContent=muted?'♩ Sound off':'♫ Sound on';});
 window.addEventListener('pagehide',()=>{audio?.dispose();if(room)void room.leave();},{once:true});

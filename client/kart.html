@@ -13,7 +13,12 @@
 <canvas id="track" width="640" height="400" aria-label="Harbor Loop racetrack" tabindex="0"></canvas>
 <div class="controls"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrows to move · X to mount</span></div><button id="race" type="button">Mount kart <span>↗</span></button></div>
 </section>
-<div class="touch" aria-label="Touch steering"><button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button><button data-key="ArrowRight" aria-label="Right">→</button></div>
+<div class="kart-touch">
+  <div id="touch-joystick" class="joystick hidden" aria-hidden="true">
+    <div class="joystick__base"><div class="joystick__knob"></div></div>
+  </div>
+  <p>Drag to walk or steer</p>
+</div>
 <section class="scoreboard" aria-labelledby="board-heading">
   <div class="results-heading"><h2 id="board-heading">Top 10</h2><small id="board-course">HARBOR LOOP · THIS BROWSER</small></div>
   <div id="periods" class="periods" role="group" aria-label="Leaderboard period">
