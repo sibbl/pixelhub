@@ -2,11 +2,12 @@
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Grand Prix · PixelHub</title><link rel="stylesheet" href="/src/kart/kart.css"></head>
 <body><main>
 <header><a href="/" class="brand">PIXEL<span>HUB</span></a><span class="prototype">ARCADE LAB / 01</span></header>
-<section class="heading"><div><p class="eyebrow">◆ PIXELHUB ARCADE</p><h1>GRAND <em>PRIX</em></h1><p>Two laps. Clean lines. Hit the boost.</p></div><button id="mute" type="button" aria-pressed="false">♫ Sound on</button></section>
+<section class="heading"><div><p class="eyebrow">◆ PIXELHUB ARCADE</p><h1>GRAND <em>PRIX</em></h1><p>Enter on foot. Find the grid. Race two laps.</p></div><button id="mute" type="button" aria-pressed="false">♫ Sound on</button></section>
+<nav id="courses" class="courses" aria-label="Race tracks"></nav>
 <section class="cabinet" aria-label="Kart racing">
 <canvas id="track" width="640" height="400" aria-label="Harbor Loop racetrack" tabindex="0"></canvas>
-<div class="controls"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrows to drive</span></div><button id="race" type="button">Start time trial <span>↗</span></button></div>
+<div class="controls"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrows to move · X to mount</span></div><button id="race" type="button">Mount kart <span>↗</span></button></div>
 </section>
-<p class="footer">HARBOR LOOP <i></i> LOCAL TIME TRIAL <i></i> ORIGINAL PIXEL ART &amp; SOUND</p>
+<p class="footer"><span id="course-name">HARBOR LOOP</span> <i></i> LOCAL TIME TRIAL <i></i> ORIGINAL PIXEL ART &amp; SOUND</p>
 <div class="touch" aria-label="Touch steering"><button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button><button data-key="ArrowRight" aria-label="Right">→</button></div>
 <div id="status" class="sr" role="status"></div></main><script type="module" src="/src/kart/main.ts"></script></body></html>

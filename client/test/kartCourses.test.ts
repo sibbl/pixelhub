@@ -1,0 +1,34 @@
+import {describe, expect, it} from 'vitest';
+import {atGrid,courses,isRoad,isWalkway,nextRaceGate,spectatorRoute} from '../src/kart/courses';
+
+describe.each(courses)('$name', course => {
+  it('keeps the whole boost inside driveable asphalt', () => {
+    for (const b of course.boosts)
+      for (let dx=-b.w/2;dx<=b.w/2;dx++)
+        for (let dy=-b.h/2;dy<=b.h/2;dy++)
+          expect(isRoad(course,b.x+dx,b.y+dy,-6)).toBe(true);
+  });
+  it('has a connected entry, grid and grandstand without mounting from the entry', () => {
+    for(const path of [course.approach,spectatorRoute(course)])
+      for(let i=1;i<path.length;i++)
+        for(let t=0;t<=1;t+=.05)
+          expect(isWalkway(course,path[i-1].x+(path[i].x-path[i-1].x)*t,path[i-1].y+(path[i].y-path[i-1].y)*t)).toBe(true);
+    expect(atGrid(course,course.approach[0].x,course.approach[0].y)).toBe(false);
+    expect(atGrid(course,course.grid.x,course.grid.y)).toBe(true);
+    expect(isRoad(course,course.grid.x,course.grid.y,-5)).toBe(true);
+  });
+  it('only accepts gates in order, crossed in the correct direction', () => {
+    let next=0;
+    for(const [i,g] of course.gates.entries()){
+      const dx=g.direction==='east'?4:g.direction==='west'?-4:0;
+      const dy=g.direction==='south'?4:g.direction==='north'?-4:0;
+      const a={x:g.x-dx,y:g.y-dy}, b={x:g.x+dx,y:g.y+dy};
+      expect(isRoad(course,g.x,g.y,-5)).toBe(true);
+      expect(nextRaceGate(course,next,b,a)).toEqual({next,lap:false});
+      const step=nextRaceGate(course,next,a,b);
+      expect(step.lap).toBe(i===course.gates.length-1);
+      next=step.next;
+    }
+    expect(next).toBe(0);
+  });
+});

@@ -496,3 +496,10 @@ kbd {
     min-height: 44px;
   }
 }
+
+
+.chat__arcade {
+  align-self: flex-start;
+  color: #dfff78;
+  font-size: 0.8rem;
+}

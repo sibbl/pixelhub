@@ -1,16 +1,21 @@
-# Harbor Loop: local time trial
+# PixelHub Grand Prix: local prototype
 Run `pnpm install --frozen-lockfile` with the repository's pinned pnpm, then
-`pnpm --filter @pixelhub/client dev --host 127.0.0.1`. At the PixelHub join
-screen select **Try Harbor Loop**, or navigate directly to `/kart.html`.
-The prototype does not need the Colyseus server or a LiveKit account.
+`pnpm --filter @pixelhub/client dev --host 127.0.0.1`. Select **Try Harbor Loop**
+from the join screen, **Grand Prix** from the office sidebar, or open `/kart.html`.
+You do not need Colyseus or LiveKit to race.
 
-Drive with WASD, arrows or the touch controls. Practice freely, or start a
-two-lap time trial. Go over mint-colored boost strips and around cones.
-The sound button mutes the synthesised engine and cues for countdown, start,
-boost and finish. The best valid time is stored in this browser.
+- **Harbor Loop:** the original harbor circuit.
+- **Ember Keep:** a castle circuit with a lava moat and bends.
+- **Seaside Sprint:** a beach circuit with a coastal S-bend and an infield chicane.
 
-This slice validates track readability, driving and audio. No networking,
-podium, spectator mode, shared times or office-world kart entities are
-implemented. A multiplayer follow-up should move race timing, collision and
-gate validation into a Colyseus room; clients send input, not positions or
-times. All course graphics and audio are generated in code.
+Pick a circuit. Walk along the marked path from Entry to the Grandstand
+or follow it to Grid / Start. WASD, arrow keys, or the on-screen controls work
+for walking and driving. Press X or use Mount kart when close to the grid.
+Practice freely, or start a timed two-lap run. The best time is stored
+separately per course in this browser. The sound toggle controls the
+synthesised engine and the countdown, start, boost and finish cues.
+
+This is a solo prototype. The grandstands and spectator entrances are part
+of the playable map, but there are no networked spectators, shared
+leaderboard, or multiplayer yet. The art and audio are original and
+generated in code.
