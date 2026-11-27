@@ -9,3 +9,12 @@
 @media(min-width:1325px){main{width:min(1282px,calc(100% - 40px))}.cabinet,.courses,.footer{width:1282px}}
 @media(max-width:530px){.courses button{font-size:10px;min-height:34px}.courses small{display:none}}
 @media(min-width:690px) and (max-width:1324px){main{width:642px}}
+
+.scoreboard{border:1px solid #465363;border-radius:8px;margin:13px 0 0;padding:12px 14px;background:#18222f}
+.results-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.results-heading h2{font-size:17px;margin:0;color:var(--course-accent)}
+.results-heading small{font-size:8px;color:#b2c0cb;letter-spacing:.07em}.periods{display:flex;gap:5px;margin:8px 0}
+.periods button{font-size:10px;padding:5px 8px}.periods [aria-pressed=true]{border-color:var(--course-accent);color:var(--course-accent)}
+#board-empty{font-size:11px;color:#b6c4cf;margin:7px 0 0}#scores{margin:0;padding-left:23px;color:#c0ccd7}
+#scores li{font-size:11px;padding:5px 4px 5px 0;border-bottom:1px solid #344353}#scores li:last-child{border:none}
+.score-row{display:flex;justify-content:space-between;gap:10px}.score-time{color:#f5f8e5;font-weight:900;font-variant-numeric:tabular-nums}
+@media(pointer:coarse){.controls kbd{display:none}.controls>div::before{content:"Use arrows below";font-size:10px}}

@@ -9,10 +9,9 @@ You do not need Colyseus or LiveKit to race.
 - **Seaside Sprint:** a beach circuit with a coastal S-bend and an infield chicane.
 
 Pick a circuit. Walk along the marked path from Entry to the Grandstand
-or follow it to Grid / Start. WASD, arrow keys, or the on-screen controls work
+or follow it to Grid / Start at the bottom of each course. WASD, arrow keys, or the on-screen controls work
 for walking and driving. Press X or use Mount kart when close to the grid.
-Practice freely, or start a timed two-lap run. The best time is stored
-separately per course in this browser. The sound toggle controls the
+Practice freely, or start a timed two-lap run. Each lap requires passing the marked checkpoints in order. Grass, ash and sand slow the kart; water, lava and large scenery block it. Finish to visit the podium and start a rematch. The fastest ten valid finishes per local calendar week, month, year and all time are shown separately for each course in this browser. The sound toggle controls the
 synthesised engine and the countdown, start, boost and finish cues.
 
 This is a solo prototype. The grandstands and spectator entrances are part

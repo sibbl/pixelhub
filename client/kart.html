@@ -8,6 +8,15 @@
 <canvas id="track" width="640" height="400" aria-label="Harbor Loop racetrack" tabindex="0"></canvas>
 <div class="controls"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <span>or arrows to move · X to mount</span></div><button id="race" type="button">Mount kart <span>↗</span></button></div>
 </section>
-<p class="footer"><span id="course-name">HARBOR LOOP</span> <i></i> LOCAL TIME TRIAL <i></i> ORIGINAL PIXEL ART &amp; SOUND</p>
 <div class="touch" aria-label="Touch steering"><button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button><button data-key="ArrowRight" aria-label="Right">→</button></div>
+<section class="scoreboard" aria-labelledby="board-heading">
+  <div class="results-heading"><h2 id="board-heading">Top 10</h2><small id="board-course">HARBOR LOOP · THIS BROWSER</small></div>
+  <div id="periods" class="periods" role="group" aria-label="Leaderboard period">
+    <button type="button" data-period="week" aria-pressed="true">Week</button><button type="button" data-period="month" aria-pressed="false">Month</button>
+    <button type="button" data-period="year" aria-pressed="false">Year</button><button type="button" data-period="all" aria-pressed="false">All time</button>
+  </div>
+  <p id="board-empty">Finish a valid race to set the first time.</p>
+  <ol id="scores" aria-label="Fastest times"></ol>
+</section>
+<p class="footer"><span id="course-name">HARBOR LOOP</span> <i></i> LOCAL TIME TRIAL <i></i> ORIGINAL PIXEL ART &amp; SOUND</p>
 <div id="status" class="sr" role="status"></div></main><script type="module" src="/src/kart/main.ts"></script></body></html>

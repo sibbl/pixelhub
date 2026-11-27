@@ -1,4 +1,4 @@
-import {isRoad,segmentDistanceSquared,spectatorRoute,type Course} from './courses';
+import {isRoad,isWater,segmentDistanceSquared,spectatorRoute,type Course} from './courses';
 
 export function box(ctx:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,color:string) {
  ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h));
@@ -12,11 +12,6 @@ const theme = {
  castle:{base:['#3e3345','#443548','#493747','#3b3040'],road:['#595366','#5c5367','#534d60'],water:['#a53e32','#b54731','#be5134'],curb:'#f5985f',path:'#adaa98',shade:'#574655',stand:'#604d65'},
  seaside:{base:['#bda473','#c7aa77','#c7af83','#d3b486'],road:['#4f6570','#536b75','#4a616b'],water:['#247f88','#298e96','#318f9b'],curb:'#58ccb7',path:'#f5d9a7',shade:'#a18359',stand:'#52839a'},
 };
-function pool(course:Course,x:number,y:number) {
- if(course.id==='harbor')return x>=590||y>=380;
- if(course.id==='castle')return x>584||x<56||y<32||y>376||((x-445)**2/7600+(y-215)**2/3400<1);
- return x>590-((y/42|0)%3)*5||y>370+((x/38|0)%3)*4||x<43;
-}
 function plant(b:CanvasRenderingContext2D,x:number,y:number,palm:boolean) {
  box(b,x-7,y+5,17,5,'#0003');box(b,x-1,y-2,4,13,'#906146');
  if(palm){
@@ -38,13 +33,13 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
  const t=theme[course.id];const accent=course.accent;
  b.imageSmoothingEnabled=false;
  for(let y=0;y<400;y+=4)for(let x=0;x<640;x+=4){
-  const r=random(x,y),isWater=pool(course,x,y),road=isRoad(course,x,y),edge=!road&&isRoad(course,x,y,5);
+  const r=random(x,y),isWater=isWater(course,x,y),road=isRoad(course,x,y),edge=!road&&isRoad(course,x,y,5);
   const colors=road?t.road:isWater?t.water:t.base;
   box(b,x,y,4,4,edge?((Math.floor((x+y)/10)%2)?t.curb:'#f4ddbb'):colors[r%colors.length]);
   if(!road&&!edge&&isWater&&r<11)box(b,x,y+2,5,1,course.id==='castle'?'#ed8050':'#6db8ae');
  }
  // The walkers' approach and the separate spectator branch sit above the scenery.
- const safeProp=(x:number,y:number)=>!isRoad(course,x,y,15)&&!pool(course,x,y)&&
+ const safeProp=(x:number,y:number)=>!isRoad(course,x,y,15)&&!isWater(course,x,y)&&
    !course.approach.slice(1).some((p,i)=>{
     const a=course.approach[i];return x>=Math.min(a.x,p.x)-20&&x<=Math.max(a.x,p.x)+20&&y>=Math.min(a.y,p.y)-20&&y<=Math.max(a.y,p.y)+20;
    });
@@ -52,7 +47,7 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
   const x=26+(random(i,11)*47)%590,y=24+(random(i,19)*37)%346;
   if(!safeProp(x,y)||x>233&&x<409&&y>106&&y<286)continue;
   if(course.id==='castle'){box(b,x-3,y-4,9,7,'#655368');box(b,x-3,y-5,6,2,'#8c6e76');}
-  else plant(b,x,y,course.id==='seaside');
+  else {box(b,x,y,3,1,course.id==='harbor'?'#407756':'#c98f58');box(b,x+2,y-2,1,2,course.id==='harbor'?'#63a86d':'#e0c286');}
  }
  if(course.id==='harbor'){
   for(let i=0;i<12;i++)box(b,595,87+i*4,28,3,i%2?'#846448':'#a2825c');
@@ -83,11 +78,15 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
    if(stripe&&dist<8**2)box(b,x,y,2,2,'#e8d9ba');
    continue;
   }
-  const bridge=pool(course,x,y);
+  const bridge=isWater(course,x,y);
   box(b,x,y,2,2,dist>10**2?t.shade:bridge?(y%6===0?'#806248':'#aa8d66'):t.path);
   if(!bridge&&dist<=2&&((vertical?y:x)%12)===0)box(b,x,y,2,2,'#fff1cf');
  }
- const entrance=course.approach[0];
+ for(const p of course.barriers){
+  if(course.id==='castle'){box(b,p.x-10,p.y+4,21,5,'#372b3c');box(b,p.x-8,p.y-5,17,11,'#7d6c83');box(b,p.x-4,p.y-8,10,5,'#ae8894');}
+  else plant(b,p.x,p.y,course.id==='seaside');
+ }
+  const entrance=course.approach[0];
  box(b,entrance.x-18,entrance.y-9,36,5,'#192832');box(b,entrance.x-17,entrance.y-6,4,15,accent);box(b,entrance.x+13,entrance.y-6,4,15,accent);
  badge(b,'ENTRY',entrance.x,entrance.y-12,accent);
  box(b,stand.x-78,stand.y-10,156,29,'#27303c');
@@ -103,7 +102,7 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
  const last=course.gates[course.gates.length-1];
  for(let y=-course.halfWidth+2;y<course.halfWidth-2;y+=5)for(let x=0;x<2;x++)
    box(b,last.x-5+x*5,last.y+y,5,Math.min(5,course.halfWidth-2-y),(Math.floor((y+course.halfWidth-2)/5)+x)%2?'#fcf3db':'#273342');
- box(b,course.grid.x-9,course.grid.y+11,18,2,accent);box(b,course.grid.x-10,course.grid.y-11,2,24,accent);
+ box(b,course.grid.x-9,course.grid.y+11,18,2,accent);box(b,course.grid.x+9,course.grid.y-11,2,24,accent);
  badge(b,'GRID / START',last.x,last.y-course.halfWidth-3,accent);
  for(const o of course.boosts){
   b.save();b.translate(o.x,o.y);if(o.angle!==0)b.scale(-1,1);
@@ -115,6 +114,11 @@ export function paintCourse(b:CanvasRenderingContext2D,course:Course) {
  for(const o of course.cones){
   box(b,o.x-5,o.y+3,12,4,'#342a40');box(b,o.x-4,o.y-2,8,7,'#e96d4c');box(b,o.x-2,o.y-5,4,4,'#ff9953');box(b,o.x-3,o.y,6,2,'#ffe0ae');
  }
+ const pod=course.podium;
+ box(b,pod.x-32,pod.y-16,64,30,'#1f303a');box(b,pod.x-28,pod.y-12,56,22,'#344451');
+ box(b,pod.x-9,pod.y-8,18,17,accent);box(b,pod.x-27,pod.y-2,17,11,'#91a4b4');box(b,pod.x+10,pod.y+1,17,8,'#ae8b64');
+ label(b,'1',pod.x,pod.y+5,'#1b2931',9,'center');label(b,'2',pod.x-18,pod.y+6,'#182431',8,'center');label(b,'3',pod.x+18,pod.y+8,'#182431',8,'center');
+ badge(b,'PODIUM',pod.x,pod.y-18,accent);
  const y=course.id==='castle'?238:246;
  box(b,243,y-22,154,48,'#182b35');box(b,247,y-18,146,40,'#253c44');box(b,247,y+20,146,2,accent);
  label(b,course.theme,320,y-4,'#bfccc7',7,'center');

@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import {createKartAudio} from './kartAudio';
-import {atGrid,courses,isRoad,isWalkway,nextRaceGate,type Course} from './courses';
+import {atGrid,courses,drivingSurface,isWalkway,nextRaceGate,surfacePace,type Course} from './courses';
 import {box,label,paintCourse} from './courseArt';
+import {compactScores,topScores,validScores,type Period,type Score} from './scores';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#track')!;
 const c=canvas.getContext('2d')!;
@@ -14,10 +15,15 @@ const keys=new Set<string>();
 const lapTotal=2;
 const picker=document.querySelector<HTMLElement>('#courses')!;
 const courseName=document.querySelector<HTMLElement>('#course-name')!;
+const scoresList=document.querySelector<HTMLOListElement>('#scores')!;
+const boardEmpty=document.querySelector<HTMLElement>('#board-empty')!;
+const boardCourse=document.querySelector<HTMLElement>('#board-course')!;
+const periodButtons=[...document.querySelectorAll<HTMLButtonElement>('[data-period]')];
+let period:Period='week';
 let course=courses[0];
 let audio:ReturnType<typeof createKartAudio>|undefined;
 let x=course.approach[0].x,y=course.approach[0].y,angle=0,boost=0,elapsed=0,countdown=0,lastCount=0,blockedFlash=0;
-let checkpoints=0,laps=0,best=readBest(course);
+let checkpoints=0,laps=0,best=readBest(course),scores=readScores(course);
 let groundedBoost=false,muted=false;
 let phase:'walk'|'practice'|'countdown'|'race'|'finish'='walk';
 let frameAt=performance.now();
@@ -25,14 +31,41 @@ let isNear=false;
 c.imageSmoothingEnabled=false;
 function bestKey(c:Course){return 'pixelhub.'+c.id+'.best';}
 function readBest(c:Course){try{return Number(localStorage.getItem(bestKey(c)))||0;}catch{return 0;}}
+function scoreKey(c:Course){return 'pixelhub.'+c.id+'.scores.v1';}
+function readScores(c:Course):Score[]{try{return validScores(JSON.parse(localStorage.getItem(scoreKey(c))??'[]'));}catch{return [];}}
+function renderScores(){
+ const top=topScores(scores,period);
+ boardCourse.textContent=course.name.toUpperCase()+' · THIS BROWSER';
+ boardEmpty.hidden=top.length>0;
+ scoresList.replaceChildren(...top.map(score=>{
+  const item=document.createElement('li'),row=document.createElement('div');
+  row.className='score-row';
+  const raceTime=document.createElement('span'),stamp=document.createElement('time');
+  raceTime.textContent=time(score.seconds);raceTime.className='score-time';
+  const date=new Date(score.finishedAt);stamp.dateTime=date.toISOString();
+  stamp.textContent=date.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+  row.append(raceTime,stamp);item.append(row);return item;
+ }));
+}
+function recordScore(){
+ const finishedAt=Date.now();
+ scores=compactScores([...scores,{seconds:elapsed,finishedAt}],new Date(finishedAt));
+ try{localStorage.setItem(scoreKey(course),JSON.stringify(scores));}catch{/* Storage may be disabled. */}
+ renderScores();
+}
+for(const btn of periodButtons)btn.addEventListener('click',()=>{
+ period=btn.dataset.period as Period;
+ for(const option of periodButtons)option.setAttribute('aria-pressed',String(option===btn));
+ renderScores();
+});
 function enter(next:Course){
- course=next;best=readBest(next);phase='walk';x=course.approach[0].x;y=course.approach[0].y;
+ course=next;best=readBest(next);scores=readScores(next);phase='walk';x=course.approach[0].x;y=course.approach[0].y;
  elapsed=0;laps=0;boost=0;checkpoints=0;keys.clear();audio?.drive(0,0,false);
  isNear=false;paintCourse(b,course);courseName.textContent=course.name.toUpperCase();
  canvas.setAttribute('aria-label',course.name+' racetrack');
  document.documentElement.style.setProperty('--course-accent',course.accent);
  for(const btn of picker.querySelectorAll('button'))btn.setAttribute('aria-pressed',String(btn.dataset.course===course.id));
- updateStatus();
+ renderScores();updateStatus();
 }
 for(const option of courses){
  const btn=document.createElement('button');btn.type='button';btn.dataset.course=option.id;
@@ -41,7 +74,7 @@ for(const option of courses){
  btn.addEventListener('click',()=>{if(course!==option)enter(option);canvas.focus({preventScroll:true});});picker.append(btn);
 }
 function sound(){try{audio??=createKartAudio();audio.mute(muted);void audio.resume().catch(()=>{});}catch{/* game remains playable without sound */}}
-function reset(next:'countdown'|'practice'){x=course.grid.x;y=course.grid.y;angle=0;boost=0;blockedFlash=0;groundedBoost=false;checkpoints=0;laps=0;elapsed=0;countdown=3;lastCount=3;phase=next;if(next==='countdown')audio?.cue('tick');updateStatus();}
+function reset(next:'countdown'|'practice'){x=course.grid.x;y=course.grid.y;angle=Math.PI;boost=0;blockedFlash=0;groundedBoost=false;checkpoints=0;laps=0;elapsed=0;countdown=3;lastCount=3;phase=next;if(next==='countdown')audio?.cue('tick');updateStatus();}
 function updateStatus(){
  const msg=phase==='walk'?(isNear?'Press X to mount your kart.':'Follow the marked path to the grid or the grandstand.'):phase==='finish'?'Race complete. Time: '+time(elapsed):phase==='race'?'Lap '+(laps+1)+' of '+lapTotal:phase==='countdown'?'Get ready':'Practice. Start a time trial when ready.';
  status.textContent=msg;
@@ -56,14 +89,19 @@ function kart(px:number,py:number,heading:number,paint:string='#eaca49'){
  box(c,-6,-7,5,3,'#161b29');box(c,4,-7,4,3,'#161b29');box(c,-6,4,5,3,'#161b29');box(c,4,4,4,3,'#161b29');
  box(c,-8,-4,17,8,paint);box(c,6,-3,5,6,'#efefe5');box(c,-4,-3,5,6,'#30334c');box(c,-2,-2,5,4,'#ebad85');box(c,-1,-3,4,2,'#f6eee5');box(c,-8,-2,2,4,'#ec705c');c.restore();
 }
+function driver(dx:number,dy:number){
+ box(c,dx-5,dy+4,10,3,'#19232e');box(c,dx-4,dy-2,8,7,'#819af4');
+ box(c,dx-3,dy-8,6,6,'#e8b68a');box(c,dx-3,dy-9,6,2,'#383042');
+ box(c,dx-3,dy+5,2,3,'#273747');box(c,dx+1,dy+5,2,3,'#273747');
+}
 function paint(){
  c.drawImage(map,0,0);
  if(phase==='walk'){
-  kart(course.grid.x,course.grid.y,0,'#eaca49');
-  box(c,x-5,y+4,10,3,'#19232e');box(c,x-4,y-2,8,7,'#819af4');
-  box(c,x-3,y-8,6,6,'#e8b68a');box(c,x-3,y-9,6,2,'#383042');box(c,x-3,y+5,2,3,'#273747');box(c,x+1,y+5,2,3,'#273747');
+  kart(course.grid.x,course.grid.y,Math.PI,'#eaca49');
+  driver(x,y);
   if(isNear){box(c,course.grid.x-30,course.grid.y+16,60,14,'#172733');label(c,'X  MOUNT',course.grid.x,course.grid.y+26,course.accent,8,'center');}
- }else if(phase!=='finish'){
+ }else if(phase==='finish'){driver(course.podium.x,course.podium.y-11);}
+ else{
   box(c,x-8,y-13,17,2,boost>0?'#73eee0':'#dafa85');if(blockedFlash>0)box(c,x-7,y+9,14,2,'#ff885f');kart(x,y,angle);
  }
  box(c,8,8,120,37,'#182431');box(c,8,8,2,37,'#d9f681');label(c,phase==='walk'?'ON FOOT':phase==='practice'?'PRACTICE':'TIME TRIAL',16,20,'#c3dc9e',8);label(c,phase==='walk'?'FIND THE GRID':phase==='finish'?'FINISHED':'LAP '+Math.min(lapTotal,laps+1)+' / '+lapTotal,16,37,'#fcf3db',12);
@@ -72,8 +110,18 @@ function paint(){
  else {box(c,8,368,159,23,'#182431');label(c,boost>0?'◆ BOOST ACTIVE':'◇ BOOST  /  DRIVE OVER ARROWS',16,382,boost>0?'#a6ffdb':'#b0c9c1',7);}
  if(best){box(c,514,368,118,23,'#182431');label(c,'BEST  '+time(best),522,382,'#c8ec91',8);}
  if(phase==='countdown'){box(c,275,174,90,88,'#171f2bf2');box(c,275,174,90,2,'#d9f681');label(c,'GET READY',320,193,'#c8ec91',8,'center');label(c,String(Math.max(1,Math.ceil(countdown))),320,243,'#fff2ca',44,'center');}
- if(phase==='finish'){box(c,203,139,234,123,'#172733');box(c,203,139,234,2,'#d9f681');label(c,course.name.toUpperCase()+' / TIME TRIAL',320,158,'#9ed5c3',8,'center');label(c,'FINISH!',320,189,'#dfff78',24,'center');label(c,time(elapsed),320,216,'#fcf3d1',17,'center');label(c,'ENTER TO RACE AGAIN',320,241,'#b3c0cd',8,'center');}
- canvas.dataset.course=course.id;canvas.dataset.position=x.toFixed(2)+','+y.toFixed(2);canvas.dataset.phase=phase;canvas.dataset.laps=String(laps);canvas.dataset.checkpoints=String(checkpoints);canvas.dataset.boost=String(boost>0);
+ if(phase==='finish'){
+  box(c,197,190,226,85,'#172733');box(c,197,190,226,2,course.accent);
+  label(c,'WINNER • '+time(elapsed),310,224,course.accent,17,'center');
+  label(c,'SCORE SAVED HERE · ENTER FOR REMATCH',310,253,'#b3c0cd',7,'center');
+ }
+ if(phase==='race'){
+  const gate=course.gates[checkpoints],horizontal=gate.direction==='east'||gate.direction==='west';
+  for(let n=-14;n<=14;n+=7){if(horizontal)box(c,gate.x-1,gate.y+n,2,3,'#f7e6a6');else box(c,gate.x+n,gate.y-1,3,2,'#f7e6a6');}
+  box(c,8,346,138,16,'#182431');
+  label(c,'CHECKPOINT '+checkpoints+' / '+(course.gates.length-1),16,357,course.accent,8);
+ }
+ canvas.dataset.course=course.id;canvas.dataset.position=x.toFixed(2)+','+y.toFixed(2);canvas.dataset.phase=phase;canvas.dataset.laps=String(laps);canvas.dataset.checkpoints=String(checkpoints);canvas.dataset.boost=String(boost>0);canvas.dataset.surface=drivingSurface(course,x,y);
 }
 function move(dt:number) {
  const left=keys.has('ArrowLeft')||keys.has('a'),right=keys.has('ArrowRight')||keys.has('d'),up=keys.has('ArrowUp')||keys.has('w'),down=keys.has('ArrowDown')||keys.has('s');
@@ -89,9 +137,10 @@ function move(dt:number) {
   return;
  }
  if(!mag){audio?.drive(0,0,phase==='race'||phase==='practice');return;}
- angle=Math.atan2(dy,dx);const speed=boost>0?225:151;
+ angle=Math.atan2(dy,dx);const surface=drivingSurface(course,x,y);
+ const speed=151*surfacePace[surface]+(surface==='asphalt'&&boost>0?74:0);
  const nx=x+dx/mag*speed*dt,ny=y+dy/mag*speed*dt;
- const allow=(px:number,py:number)=>isRoad(course,px,py,-5)&&!course.cones.some(p=>Math.hypot(p.x-px,p.y-py)<10);
+ const allow=(px:number,py:number)=>drivingSurface(course,px,py)!=='blocked';
  const old={x,y};
  if(allow(nx,y)) x=nx;else blockedFlash=.12;
  if(allow(x,ny)) y=ny;else blockedFlash=.12;
@@ -100,7 +149,7 @@ function move(dt:number) {
  audio?.drive((x===old.x&&y===old.y)?.1:boost>0?1:.6,.8,true);
  if(phase==='race'){
   const step=nextRaceGate(course,checkpoints,old,{x,y});checkpoints=step.next;
-  if(step.lap){laps++;if(laps===lapTotal){phase='finish';if(!best||elapsed<best){best=elapsed;try{localStorage.setItem(bestKey(course),String(best));}catch{/* Storage may be disabled. */}}audio?.drive(0,0,false);audio?.cue('finish');}updateStatus();}
+  if(step.lap){laps++;if(laps===lapTotal){phase='finish';x=course.podium.x;y=course.podium.y;recordScore();if(!best||elapsed<best){best=elapsed;try{localStorage.setItem(bestKey(course),String(best));}catch{/* Storage may be disabled. */}}audio?.drive(0,0,false);audio?.cue('finish');}updateStatus();}
  }
 }
 function loop(now:number){const priorFrame=frameAt;const dt=Math.min(.035,(now-frameAt)/1000);frameAt=now;
