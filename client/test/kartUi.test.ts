@@ -5,7 +5,9 @@ import {
   KartOnlinePredictor,
   connectKartRoom,
   deriveOnlineHudState,
+  parseKartLaunchParams,
 } from '../src/kart/onlineClient';
+import { kartFacingOctant } from '../src/kart/renderer';
 import {
   appendLocalScore,
   readBestTime,
@@ -13,6 +15,13 @@ import {
   renderScoreboard,
   saveBestTime,
 } from '../src/kart/storage';
+import {
+  buildKartLaunchUrl,
+  formatKartLobbySummary,
+  readSavedDriverName,
+  saveDriverName,
+  setupKartOverlay,
+} from '../src/ui/kartOverlay';
 
 const harbor = courses[0];
 
@@ -203,5 +212,71 @@ describe('online kart HUD state & prediction', () => {
     const tooLong = await connectKartRoom('harbor', 'x'.repeat(30), callbacks);
     expect(tooLong.ok).toBe(false);
     if (!tooLong.ok) expect(tooLong.message).toMatch(/20/);
+  });
+
+  it('quantizes kart headings to all 8 cardinal and diagonal octants', () => {
+    expect(kartFacingOctant(0)).toBe(0); // E
+    expect(kartFacingOctant(Math.PI / 4)).toBe(1); // SE
+    expect(kartFacingOctant(Math.PI / 2)).toBe(2); // S
+    expect(kartFacingOctant((3 * Math.PI) / 4)).toBe(3); // SW
+    expect(kartFacingOctant(Math.PI)).toBe(4); // W
+    expect(kartFacingOctant((-3 * Math.PI) / 4)).toBe(5); // NW
+    expect(kartFacingOctant(-Math.PI / 2)).toBe(6); // N
+    expect(kartFacingOctant(-Math.PI / 4)).toBe(7); // NE
+  });
+
+  it('parses and builds integrated PixelHub Grand Prix launch params & overlay state', () => {
+    vi.stubGlobal('localStorage', createMemoryStorage());
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    try {
+      saveDriverName('  Ada  ');
+      expect(readSavedDriverName()).toBe('Ada');
+
+      const url = buildKartLaunchUrl({ name: 'Ada', course: 'seaside', autojoin: true, embedded: true });
+      expect(url).toBe('/kart.html?name=Ada&course=seaside&autojoin=1&embedded=1');
+      expect(parseKartLaunchParams(url.slice('/kart.html'.length))).toEqual({
+        name: 'Ada',
+        course: 'seaside',
+        autojoin: true,
+        embedded: true,
+      });
+      expect(parseKartLaunchParams('?course=unknown').course).toBeUndefined();
+
+      expect(formatKartLobbySummary({ totalPlayers: 0, rooms: [] })).toContain('Open track');
+      expect(
+        formatKartLobbySummary({
+          totalPlayers: 3,
+          rooms: [{ course: 'castle', players: 3, racers: 2, phase: 'race' }],
+        }),
+      ).toBe('2 racing · Ember Keep');
+
+      document.body.innerHTML = `
+        <div id="arcade-prompt" class="hidden"><button id="arcade-prompt-play"></button></div>
+        <div id="kart-overlay" class="hidden">
+          <button id="kart-close"></button>
+          <iframe id="kart-frame" src="about:blank"></iframe>
+        </div>
+        <button id="arcade-launch"><small id="arcade-live-status"></small></button>
+      `;
+      const onOpenChange = vi.fn();
+      const overlay = setupKartOverlay({ playerName: 'Ada', onOpenChange });
+
+      overlay.setInArcadeZone(true);
+      expect(document.getElementById('arcade-prompt')?.classList.contains('hidden')).toBe(false);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+      expect(overlay.isOpen()).toBe(true);
+      expect(onOpenChange).toHaveBeenLastCalledWith(true);
+      expect((document.getElementById('kart-frame') as HTMLIFrameElement).src).toContain(
+        'name=Ada&autojoin=1&embedded=1',
+      );
+      expect(document.getElementById('arcade-prompt')?.classList.contains('hidden')).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(overlay.isOpen()).toBe(false);
+      expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

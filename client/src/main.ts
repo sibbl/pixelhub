@@ -14,6 +14,7 @@ import { joinWorld } from './net/connection';
 import { playersOf } from './net/roomState';
 import { setupChatPanel } from './ui/chatPanel';
 import { setupJoinScreen } from './ui/joinScreen';
+import { setupKartOverlay } from './ui/kartOverlay';
 import { setupTouchControls } from './ui/touchControls';
 import { setupVoiceControls } from './ui/voiceControls';
 
@@ -26,10 +27,21 @@ const NEARBY_REFRESH_MS = 300;
  */
 const RENDER_ZOOM = 2;
 
-function startGame(room: Room): void {
+function startGame(room: Room, playerName: string): void {
   const scene = new WorldScene(room);
   const touchControls = setupTouchControls();
   scene.setTouchInputSource(touchControls.read);
+
+  const kartOverlay = setupKartOverlay({
+    playerName,
+    onOpenChange: (open) => {
+      if (open) touchControls.reset();
+      scene.setInputPaused(open);
+    },
+  });
+  scene.setArcadeZoneListener((inZone) => {
+    kartOverlay.setInArcadeZone(inZone);
+  });
 
   const parent = document.getElementById('game');
   if (!parent) {
@@ -172,6 +184,6 @@ function setupVoice(room: Room, scene: WorldScene): void {
 setupJoinScreen({
   onJoin: async (name) => {
     const room = await joinWorld(name);
-    startGame(room);
+    startGame(room, name);
   },
 });

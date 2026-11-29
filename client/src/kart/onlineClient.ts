@@ -1,4 +1,5 @@
 import {
+  KART_COURSE_IDS,
   KART_ROOM_NAME,
   KartMessageType,
   stepKartDrive,
@@ -339,6 +340,28 @@ export interface KartRoomCallbacks {
   readonly onSnapshot: (snapshot: KartSnapshot) => void;
   readonly onLeaderboard: (boards: KartBoards) => void;
   readonly onLeave: () => void;
+}
+
+export interface KartLaunchParams {
+  readonly name: string | undefined;
+  readonly course: CourseId | undefined;
+  readonly autojoin: boolean;
+  readonly embedded: boolean;
+}
+
+export function parseKartLaunchParams(search: string): KartLaunchParams {
+  const params = new URLSearchParams(search);
+  const rawName = params.get('name')?.trim();
+  const rawCourse = params.get('course');
+  const course = KART_COURSE_IDS.includes(rawCourse as CourseId)
+    ? (rawCourse as CourseId)
+    : undefined;
+  return {
+    name: rawName || undefined,
+    course,
+    autojoin: params.get('autojoin') === '1',
+    embedded: params.get('embedded') === '1',
+  };
 }
 
 export async function connectKartRoom(

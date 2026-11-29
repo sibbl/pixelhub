@@ -19,11 +19,25 @@
           <div class="joystick__knob"></div>
         </div>
       </div>
+      <div id="arcade-prompt" class="arcade-prompt hidden" role="status">
+        <span>🏁 Grand Prix Arcade</span>
+        <button id="arcade-prompt-play" type="button">Play <kbd>E</kbd></button>
+      </div>
+      <div id="kart-overlay" class="kart-overlay hidden" role="dialog" aria-modal="true" aria-label="PixelHub Grand Prix">
+        <div class="kart-overlay__bar">
+          <span class="kart-overlay__title">🏁 PIXELHUB GRAND PRIX</span>
+          <button id="kart-close" type="button" class="kart-overlay__close">← Back to Office</button>
+        </div>
+        <iframe id="kart-frame" class="kart-overlay__frame" title="PixelHub Grand Prix" src="about:blank"></iframe>
+      </div>
       <button id="chat-toggle" class="chat-toggle" type="button" aria-label="Toggle chat">💬</button>
       <div id="chat-backdrop" class="chat-backdrop hidden"></div>
       <aside id="chat" class="chat hidden">
         <div class="chat__brand">pixelhub</div>
-        <a class="chat__arcade" href="/kart.html">Grand Prix ↗</a>
+        <button id="arcade-launch" class="chat__arcade" type="button">
+          <span class="chat__arcade-title">🏁 Grand Prix</span>
+          <small id="arcade-live-status" class="chat__arcade-status">Open track · Join multiplayer</small>
+        </button>
         <div class="chat__nearby">
           <h2>In range</h2>
           <ul id="nearby-list"></ul>
@@ -59,7 +73,7 @@
         <button type="submit">Enter the world</button>
         <p class="join__hint join__hint--keyboard">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys</p>
         <p class="join__hint join__hint--touch">Use the on-screen joystick to move</p>
-        <a class="join__hint" href="/kart.html" style="display:block;color:#dfff78">🏁 Try Harbor Loop · local kart time trial</a>
+        <a id="join-kart" class="join__hint" href="/kart.html" style="display:block;color:#dfff78">🏁 Try Harbor Loop · Grand Prix kart racing</a>
         <p id="join-error" class="join__error" role="alert"></p>
       </form>
     </div>

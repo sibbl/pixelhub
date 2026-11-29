@@ -1,3 +1,4 @@
+import type { CourseId } from './courses';
 import type { Period, Score } from './scores';
 
 export const KART_ROOM_NAME = 'kart';
@@ -46,3 +47,15 @@ export type KartSnapshot = Readonly<{
 
 export type RankedKartScore = Readonly<Score & { name: string }>;
 export type KartBoards = Readonly<Record<Period, readonly RankedKartScore[]>>;
+
+export type KartLobbyRoomSummary = Readonly<{
+  course: CourseId;
+  players: number;
+  racers: number;
+  phase: KartPhase;
+}>;
+
+export type KartLobbyStatus = Readonly<{
+  totalPlayers: number;
+  rooms: readonly KartLobbyRoomSummary[];
+}>;

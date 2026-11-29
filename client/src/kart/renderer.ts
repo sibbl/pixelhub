@@ -29,22 +29,12 @@ const DRIVER_PAINTS = [
   '#cf9686',
 ] as const;
 
-function paintKartSprite(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  heading: number,
-  paint = '#eaca49',
-  height = 0,
-  boosting = false,
-): void {
-  if (height) box(ctx, x - 6, y - 2, 13, 5, '#193c53a6');
-  ctx.save();
-  ctx.translate(Math.round(x), Math.round(y - height));
-  const facing = (Math.round(heading / (Math.PI / 2)) + 4) % 4;
-  if (facing === 1) ctx.transform(0, 1, -1, 0, 0, 0);
-  else if (facing === 2) ctx.transform(-1, 0, 0, -1, 0, 0);
-  else if (facing === 3) ctx.transform(0, -1, 1, 0, 0, 0);
+/** Quantizes a heading in radians to one of 8 compass octants (0=E, 1=SE, …, 7=NE). */
+export function kartFacingOctant(heading: number): number {
+  return ((Math.round(heading / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+function paintCardinalKart(ctx: CanvasRenderingContext2D, paint: string, boosting: boolean): void {
   if (boosting) {
     box(ctx, -10, -2, 5, 4, '#65e5c2');
     box(ctx, -8, -1, 3, 2, '#efffa0');
@@ -60,6 +50,63 @@ function paintKartSprite(
   box(ctx, -3, -2, 4, 4, '#30334c');
   box(ctx, -2, -2, 3, 3, '#ebad85');
   box(ctx, -2, -2, 3, 1, '#f6eee5');
+}
+
+/** Crisp pixel-art diagonal kart facing SE (+x, +y); mirrored for SW/NW/NE. */
+function paintDiagonalKart(ctx: CanvasRenderingContext2D, paint: string, boosting: boolean): void {
+  if (boosting) {
+    box(ctx, -9, -9, 4, 4, '#65e5c2');
+    box(ctx, -7, -7, 3, 3, '#efffa0');
+  }
+  // Wheels perpendicular to the diagonal body.
+  box(ctx, 1, -6, 3, 3, '#161b29');
+  box(ctx, -6, 1, 3, 3, '#161b29');
+  box(ctx, 4, -2, 3, 3, '#161b29');
+  box(ctx, -2, 4, 3, 3, '#161b29');
+  // Stepped diagonal chassis outline.
+  box(ctx, -6, -6, 6, 6, '#252838');
+  box(ctx, -4, -4, 8, 8, '#252838');
+  box(ctx, -1, -1, 7, 7, '#252838');
+  // Stepped diagonal painted hull.
+  box(ctx, -5, -5, 5, 5, paint);
+  box(ctx, -3, -3, 7, 7, paint);
+  box(ctx, -1, -1, 6, 6, paint);
+  // Front nose bumper and rear tail lights.
+  box(ctx, 3, 2, 3, 3, '#efefe5');
+  box(ctx, 2, 3, 3, 3, '#efefe5');
+  box(ctx, -5, -5, 2, 2, '#ec705c');
+  box(ctx, -6, -4, 2, 1, '#ec705c');
+  box(ctx, -4, -6, 1, 2, '#ec705c');
+  // Cockpit and driver helmet.
+  box(ctx, -2, -2, 4, 4, '#30334c');
+  box(ctx, -1, -2, 3, 3, '#ebad85');
+  box(ctx, -1, -2, 3, 1, '#f6eee5');
+}
+
+function paintKartSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  heading: number,
+  paint = '#eaca49',
+  height = 0,
+  boosting = false,
+): void {
+  if (height) box(ctx, x - 6, y - 2, 13, 5, '#193c53a6');
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y - height));
+  const octant = kartFacingOctant(heading);
+  if (octant % 2 === 0) {
+    if (octant === 2) ctx.transform(0, 1, -1, 0, 0, 0);
+    else if (octant === 4) ctx.transform(-1, 0, 0, -1, 0, 0);
+    else if (octant === 6) ctx.transform(0, -1, 1, 0, 0, 0);
+    paintCardinalKart(ctx, paint, boosting);
+  } else {
+    const flipX = octant === 3 || octant === 5 ? -1 : 1;
+    const flipY = octant === 5 || octant === 7 ? -1 : 1;
+    ctx.scale(flipX, flipY);
+    paintDiagonalKart(ctx, paint, boosting);
+  }
   ctx.restore();
 }
 

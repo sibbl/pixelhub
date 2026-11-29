@@ -14,6 +14,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: ['.ts.net'],
     proxy: {
       '/colyseus': {
         target: 'http://localhost:2567',

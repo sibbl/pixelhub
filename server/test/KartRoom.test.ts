@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import appConfig from '../src/app.config';
 import { createKartPreviewServer } from '../src/kart-preview';
 import { registry } from '../src/metrics';
+import { getKartLobbyStatus } from '../src/rooms/kartLobbyStatus';
 import { createKartScoreStore } from '../src/rooms/kartScores';
 import type { KartState } from '../src/rooms/schema/KartState';
 import { collectMessages, sleep, waitForMessage } from './helpers';
@@ -83,6 +84,15 @@ describe('KartRoom integration', () => {
     const metricsOutput = await registry.metrics();
     expect(metricsOutput).toContain('pixelhub_kart_players_connected 2');
     expect(metricsOutput).toContain('pixelhub_kart_races_started_total');
+
+    const lobbyStatus = getKartLobbyStatus();
+    expect(lobbyStatus.totalPlayers).toBe(2);
+    expect(lobbyStatus.rooms).toContainEqual({
+      course: 'harbor',
+      players: 2,
+      racers: 2,
+      phase: 'countdown',
+    });
   });
 
   it('rate-limits rapid leaderboard refresh requests', async () => {

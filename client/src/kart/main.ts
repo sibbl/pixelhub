@@ -18,6 +18,7 @@ import {
   type Score,
 } from '@pixelhub/shared';
 import type { Room } from 'colyseus.js';
+import { readSavedDriverName, saveDriverName } from '../ui/kartOverlay';
 import { setupTouchControls } from '../ui/touchControls';
 import { formatRaceTime } from './canvasDraw';
 import { paintCourse } from './courseArt';
@@ -26,6 +27,7 @@ import {
   KartOnlinePredictor,
   connectKartRoom,
   deriveOnlineHudState,
+  parseKartLaunchParams,
   type LocalKartPhase,
   type RemoteKartState,
 } from './onlineClient';
@@ -308,6 +310,7 @@ async function joinOnline(): Promise<void> {
   onlineButton.textContent = 'Leave race room';
   onlineName.disabled = true;
   onlineStatus.textContent = 'Finding the other drivers…';
+  saveDriverName(nameForRoom);
   if (modeLabel) modeLabel.textContent = 'MULTIPLAYER RACE';
   canvas.focus({ preventScroll: true });
   renderScores();
@@ -555,5 +558,19 @@ window.addEventListener(
   { once: true },
 );
 
-enterCourse(course);
+const launch = parseKartLaunchParams(window.location.search);
+if (launch.embedded) {
+  document.body.classList.add('embedded');
+}
+const initialCourse = courses.find((candidate) => candidate.id === launch.course) ?? course;
+const initialDriverName = launch.name ?? readSavedDriverName();
+if (initialDriverName) {
+  onlineName.value = initialDriverName;
+  nameForRoom = initialDriverName;
+}
+
+enterCourse(initialCourse);
+if (launch.autojoin && nameForRoom.trim()) {
+  void joinOnline();
+}
 requestAnimationFrame(frameLoop);

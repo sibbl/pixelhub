@@ -18,6 +18,7 @@ import {
   kartRacesStartedTotal,
 } from '../metrics';
 import { KartRace } from './KartRace';
+import { removeKartLobbyRoom, updateKartLobbyRoom } from './kartLobbyStatus';
 import { getDefaultKartScoreStore, type KartScoreStore } from './kartScores';
 import { KartDriverState, KartStandingState, KartState } from './schema/KartState';
 
@@ -114,7 +115,17 @@ export class KartRoom extends Room<KartState> {
     this.syncState(this.race.snapshot());
   }
 
+  onDispose(): void {
+    removeKartLobbyRoom(this.roomId);
+  }
+
   private syncState(snapshot: KartSnapshot): void {
+    updateKartLobbyRoom(this.roomId, {
+      course: this.race.course.id,
+      players: snapshot.drivers.length,
+      racers: snapshot.drivers.filter((driver) => driver.mounted).length,
+      phase: snapshot.phase,
+    });
     this.state.phase = snapshot.phase;
     this.state.host = snapshot.host;
     this.state.countdown = snapshot.countdown;

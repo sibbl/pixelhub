@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import {
   IDLE_INPUT,
+  KART_ARCADE_ZONE,
   MessageType,
   PROXIMITY_RADIUS,
   TILE_SIZE,
   createWorldMap,
   inputsEqual,
+  isInKartArcadeZone,
   isWithinProximity,
   stepPlayer,
   type MovementInput,
@@ -30,6 +32,9 @@ export class WorldScene extends Phaser.Scene {
   private lastSent: MovementInput = IDLE_INPUT;
   private predicted: Position | null = null;
   private touchInput: (() => MovementInput) | null = null;
+  private inputPaused = false;
+  private inArcadeZone = false;
+  private onArcadeZoneChange: ((inZone: boolean) => void) | null = null;
 
   constructor(room: Room) {
     super('world');
@@ -41,10 +46,38 @@ export class WorldScene extends Phaser.Scene {
     this.touchInput = source;
   }
 
+  /** Pauses world movement input (for example while the in-app Grand Prix overlay is open). */
+  setInputPaused(paused: boolean): void {
+    this.inputPaused = paused;
+    if (paused && !inputsEqual(IDLE_INPUT, this.lastSent)) {
+      this.room.send(MessageType.Input, IDLE_INPUT);
+      this.lastSent = IDLE_INPUT;
+    }
+  }
+
+  /** Subscribes to entering/leaving the in-world Grand Prix arcade mat. */
+  setArcadeZoneListener(listener: (inZone: boolean) => void): void {
+    this.onArcadeZoneChange = listener;
+  }
+
   create(): void {
     createWorldTexture(this, this.map);
     createAvatarTextures(this);
     this.add.image(0, 0, TEXTURE_WORLD).setOrigin(0, 0);
+
+    const arcadeCenterX = (KART_ARCADE_ZONE.x + KART_ARCADE_ZONE.w / 2) * TILE_SIZE;
+    const arcadeTopY = KART_ARCADE_ZONE.y * TILE_SIZE - 9;
+    this.add
+      .text(arcadeCenterX, arcadeTopY, 'GRAND PRIX', {
+        fontFamily: 'ui-monospace, monospace',
+        fontSize: '9px',
+        fontStyle: 'bold',
+        color: '#dfff78',
+        backgroundColor: '#182431',
+        padding: { x: 4, y: 2 },
+      })
+      .setOrigin(0.5, 0.5)
+      .setDepth(5);
 
     const worldW = this.map.width * TILE_SIZE;
     const worldH = this.map.height * TILE_SIZE;
@@ -131,6 +164,11 @@ export class WorldScene extends Phaser.Scene {
       y: Phaser.Math.Linear(stepped.y, tracked.target.y, correction),
     };
     tracked.sprite.setPosition(this.predicted.x, this.predicted.y);
+    const nextInArcade = isInKartArcadeZone(this.predicted);
+    if (nextInArcade !== this.inArcadeZone) {
+      this.inArcadeZone = nextInArcade;
+      this.onArcadeZoneChange?.(nextInArcade);
+    }
   }
 
   private addPlayer(player: RemotePlayerState, sessionId: string): void {
@@ -159,6 +197,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private readInput(): MovementInput {
+    if (this.inputPaused) {
+      return IDLE_INPUT;
+    }
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
       return IDLE_INPUT;

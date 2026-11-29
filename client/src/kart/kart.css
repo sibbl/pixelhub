@@ -31,3 +31,5 @@
 .online label{color:#dfff78;font-size:10px;text-transform:uppercase}.online input{min-width:80px;width:125px;background:#101722;color:#f6f4e8;border:1px solid #556175;border-radius:4px;padding:6px;font:11px ui-monospace,monospace}
 .online button{padding:6px 8px;font-size:10px}.online span{font-size:10px;color:#b5c4ce;margin-left:auto}
 .score-name{flex:1}.online:focus-within{border-color:#768b8e}
+body.embedded header{display:none}
+body.embedded main{padding-top:10px}

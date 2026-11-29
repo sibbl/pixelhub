@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { TILE_SIZE, isWalkable, type WorldMap } from '@pixelhub/shared';
+import { KART_ARCADE_ZONE, TILE_SIZE, isWalkable, type WorldMap } from '@pixelhub/shared';
 
 export const TEXTURE_WORLD = 'world-map';
 export const TEXTURE_AVATAR_BODY_0 = 'avatar-body-0';
@@ -274,6 +274,58 @@ function drawPlant(g: Phaser.GameObjects.Graphics, tx: number, ty: number): void
   drawPixelMap(g, PLANT_MAP, PLANT_COLORS, px, py, 3);
 }
 
+function drawKartArcadePad(g: Phaser.GameObjects.Graphics): void {
+  const px = KART_ARCADE_ZONE.x * TILE_SIZE;
+  const py = KART_ARCADE_ZONE.y * TILE_SIZE;
+  const width = KART_ARCADE_ZONE.w * TILE_SIZE;
+  const height = KART_ARCADE_ZONE.h * TILE_SIZE;
+
+  // Outer shadow and dark asphalt racing pad.
+  g.fillStyle(PALETTE.ink, 0.35);
+  g.fillRect(px + 2, py + 2, width, height);
+  g.fillStyle(0x232838, 1);
+  g.fillRect(px, py, width, height);
+
+  // Checkered racing strips on left and right edges.
+  const cell = 6;
+  for (let row = 0; row * cell < height - 4; row += 1) {
+    for (let col = 0; col < 2; col += 1) {
+      const light = (row + col) % 2 === 0;
+      g.fillStyle(light ? 0xfcf3db : 0x182431, 1);
+      g.fillRect(px + 2 + col * cell, py + 2 + row * cell, cell, Math.min(cell, height - 4 - row * cell));
+      g.fillRect(
+        px + width - 2 - (col + 1) * cell,
+        py + 2 + row * cell,
+        cell,
+        Math.min(cell, height - 4 - row * cell),
+      );
+    }
+  }
+
+  // Glowing lime border accent and mini pixel kart emblem in the center.
+  g.fillStyle(0xdfff78, 1);
+  g.fillRect(px + 14, py + 2, width - 28, 2);
+  g.fillRect(px + 14, py + height - 4, width - 28, 2);
+
+  const cx = px + Math.floor(width / 2);
+  const cy = py + Math.floor(height / 2);
+  g.fillStyle(0x161b29, 1);
+  g.fillRect(cx - 10, cy - 10, 6, 4);
+  g.fillRect(cx + 4, cy - 10, 6, 4);
+  g.fillRect(cx - 10, cy + 6, 6, 4);
+  g.fillRect(cx + 4, cy + 6, 6, 4);
+  g.fillStyle(0xeaca49, 1);
+  g.fillRect(cx - 12, cy - 6, 22, 12);
+  g.fillStyle(0xefefe5, 1);
+  g.fillRect(cx + 10, cy - 4, 4, 8);
+  g.fillStyle(0xec705c, 1);
+  g.fillRect(cx - 12, cy - 4, 2, 8);
+  g.fillStyle(0x30334c, 1);
+  g.fillRect(cx - 6, cy - 4, 8, 8);
+  g.fillStyle(0xebad85, 1);
+  g.fillRect(cx - 4, cy - 4, 6, 6);
+}
+
 /**
  * Bakes the whole tile map into one static texture (a single draw call at
  * runtime). Everything is generated: no image files are loaded, ever.
@@ -292,6 +344,7 @@ export function createWorldTexture(scene: Phaser.Scene, map: WorldMap): void {
     }
   }
   RUGS.forEach((rug) => drawRug(g, rug));
+  drawKartArcadePad(g);
 
   // Soft shadow on floor tiles directly south of any blocked tile.
   for (let ty = 0; ty < map.height; ty += 1) {

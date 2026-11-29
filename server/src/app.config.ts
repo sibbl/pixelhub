@@ -3,6 +3,7 @@ import config from '@colyseus/tools';
 import { registry } from './metrics';
 import { WorldRoom } from './rooms/WorldRoom';
 import { KartRoom } from './rooms/KartRoom';
+import { getKartLobbyStatus } from './rooms/kartLobbyStatus';
 
 export default config({
   initializeGameServer: (gameServer) => {
@@ -13,6 +14,10 @@ export default config({
   initializeExpress: (app) => {
     app.get('/health', (_req, res) => {
       res.json({ status: 'ok' });
+    });
+
+    app.get('/kart/status', (_req, res) => {
+      res.json(getKartLobbyStatus());
     });
 
     app.get('/metrics', (_req, res) => {

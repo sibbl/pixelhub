@@ -474,7 +474,123 @@ kbd {
 
 
 .chat__arcade {
-  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin: 10px 14px 0;
+  padding: 9px 11px;
+  border: 1px solid #485846;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #212c24, #1c2432);
   color: #dfff78;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.chat__arcade:hover {
+  border-color: #dfff78;
+  transform: translateY(-1px);
+}
+
+.chat__arcade-title {
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
+  font-weight: 700;
   font-size: 0.8rem;
+  letter-spacing: 0.06em;
+}
+
+.chat__arcade-status {
+  color: #b7c8bc;
+  font-size: 0.7rem;
+}
+
+.arcade-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid #dfff78;
+  border-radius: 999px;
+  background: rgba(23, 30, 41, 0.94);
+  color: #f4f6ea;
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
+  font-size: 0.8rem;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.arcade-prompt button {
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: #dfff78;
+  color: #162018;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.arcade-prompt button kbd {
+  margin-left: 4px;
+  border-color: #6b7d3c;
+  background: #c5e660;
+  color: #162018;
+}
+
+.kart-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: #10151f;
+}
+
+.kart-overlay__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #354050;
+  background: #18212f;
+}
+
+.kart-overlay__title {
+  color: #dfff78;
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
+  font-weight: 800;
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
+}
+
+.kart-overlay__close {
+  padding: 6px 12px;
+  border: 1px solid #586579;
+  border-radius: 5px;
+  background: #232f40;
+  color: #f4f7ed;
+  font-family: ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kart-overlay__close:hover {
+  border-color: #dfff78;
+  color: #dfff78;
+}
+
+.kart-overlay__frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #10151f;
 }

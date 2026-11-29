@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { MAP_HEIGHT, MAP_WIDTH } from '../constants';
-import { SPAWN_POINTS, TILE_WALL, createWorldMap, isWalkable, tileAt } from '../map';
+import { MAP_HEIGHT, MAP_WIDTH, TILE_SIZE } from '../constants';
+import {
+  KART_ARCADE_ZONE,
+  SPAWN_POINTS,
+  TILE_WALL,
+  createWorldMap,
+  isInKartArcadeZone,
+  isWalkable,
+  tileAt,
+} from '../map';
 
 describe('createWorldMap', () => {
   const map = createWorldMap();
@@ -46,5 +54,25 @@ describe('createWorldMap', () => {
 
   it('is deterministic', () => {
     expect(createWorldMap()).toEqual(map);
+  });
+
+  it('keeps the Grand Prix arcade zone walkable and detects entries accurately', () => {
+    for (let dy = 0; dy < KART_ARCADE_ZONE.h; dy += 1) {
+      for (let dx = 0; dx < KART_ARCADE_ZONE.w; dx += 1) {
+        expect(isWalkable(map, KART_ARCADE_ZONE.x + dx, KART_ARCADE_ZONE.y + dy)).toBe(true);
+      }
+    }
+    expect(
+      isInKartArcadeZone({
+        x: (KART_ARCADE_ZONE.x + 1) * TILE_SIZE + 8,
+        y: KART_ARCADE_ZONE.y * TILE_SIZE + 8,
+      }),
+    ).toBe(true);
+    expect(
+      isInKartArcadeZone({
+        x: (KART_ARCADE_ZONE.x - 1) * TILE_SIZE + 8,
+        y: KART_ARCADE_ZONE.y * TILE_SIZE + 8,
+      }),
+    ).toBe(false);
   });
 });

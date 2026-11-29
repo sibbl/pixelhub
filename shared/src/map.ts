@@ -1,7 +1,16 @@
-import { MAP_HEIGHT, MAP_WIDTH } from './constants';
+import { MAP_HEIGHT, MAP_WIDTH, TILE_SIZE } from './constants';
+import type { Position } from './types';
 
 export const TILE_FLOOR = 0;
 export const TILE_WALL = 1;
+
+/** Walkable in-world arcade mat in the PixelHub office that launches Grand Prix. */
+export const KART_ARCADE_ZONE: Readonly<{
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}> = { x: 22, y: 8, w: 3, h: 2 };
 
 /** Immutable tile world: `tiles[y * width + x]` is TILE_FLOOR or TILE_WALL. */
 export interface WorldMap {
@@ -78,4 +87,11 @@ export function tileAt(map: WorldMap, tx: number, ty: number): number {
 
 export function isWalkable(map: WorldMap, tx: number, ty: number): boolean {
   return tileAt(map, tx, ty) === TILE_FLOOR;
+}
+
+/** True when a pixel position stands on the in-office Grand Prix arcade mat. */
+export function isInKartArcadeZone(pos: Position): boolean {
+  const tx = Math.floor(pos.x / TILE_SIZE);
+  const ty = Math.floor(pos.y / TILE_SIZE);
+  return inRect(KART_ARCADE_ZONE, tx, ty);
 }
