@@ -31,6 +31,33 @@ describe('authoritative kart race',()=>{
   expect(race.snapshot().phase).toBe('podium');
   expect(race.start('a')).toBe(true);
  });
+
+ it('preserves held input across mount, countdown, and rematch for input-on-change clients', () => {
+  let now = 10000;
+  const race = new KartRace(courses[0], () => now);
+  race.join('a', 'Ada');
+  race.join('b', 'Bert');
+
+  race.input('a', { up: true });
+  race.input('b', { up: true });
+  for (let i = 0; i < 10; i++) {
+   now += 50;
+   race.tick(50);
+  }
+  expect(race.mount('a')).toBe(true);
+  expect(race.mount('b')).toBe(true);
+
+  // Driver holds right during countdown without re-sending input after GO.
+  race.input('a', { right: true });
+  expect(race.start('a')).toBe(true);
+  const startX = race.snapshot().drivers.find((d) => d.id === 'a')!.x;
+
+  now += 3000;
+  race.tick(50);
+  expect(race.snapshot().phase).toBe('race');
+  const afterGoX = race.snapshot().drivers.find((d) => d.id === 'a')!.x;
+  expect(afterGoX).toBeGreaterThan(startX);
+ });
 });
 
 const racingLines={
@@ -69,4 +96,5 @@ it.each(courses)('two complete valid rounds on $name',course=>{
   jumped.clear();
  }
  expect(current().finished).toBe(true);
+ expect(current().finishSeconds).toBeGreaterThan(0);
 });

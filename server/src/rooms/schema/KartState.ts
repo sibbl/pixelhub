@@ -17,6 +17,7 @@ export class KartDriverState extends Schema {
   @type('number') gate = 0;
   @type('boolean') mounted = false;
   @type('boolean') finished = false;
+  @type('number') finishSeconds = 0;
 }
 
 export class KartStandingState extends Schema {

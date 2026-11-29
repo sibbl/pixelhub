@@ -1,22 +1,15 @@
-import { KART_LAPS, type Course, type KartSnapshot } from '@pixelhub/shared';
+import { KART_LAPS, type Course, type KartDriveState, type KartSnapshot } from '@pixelhub/shared';
 import { box, formatRaceTime, label } from './canvasDraw';
 import { paintHarborEmberEffects } from './emberHarborArt';
-
-export type LocalKartPhase = 'walk' | 'practice' | 'countdown' | 'race' | 'finish';
+import type { LocalKartPhase } from './onlineClient';
 
 export interface KartFrameView {
   readonly course: Course;
   readonly trackLayer: HTMLCanvasElement;
   readonly frameAt: number;
   readonly phase: LocalKartPhase;
-  readonly x: number;
-  readonly y: number;
-  readonly angle: number;
-  readonly boost: number;
-  readonly lift: number;
+  readonly drive: KartDriveState;
   readonly blockedFlash: number;
-  readonly laps: number;
-  readonly checkpoints: number;
   readonly countdown: number;
   readonly elapsed: number;
   readonly best: number;
@@ -80,14 +73,31 @@ function paintDriverSprite(ctx: CanvasRenderingContext2D, x: number, y: number):
 }
 
 export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameView): void {
-  const { course, phase, x, y, angle, boost, lift, blockedFlash, laps, checkpoints, countdown, elapsed, best, isNearGrid, onlineSessionId, snapshot } = view;
+  const {
+    course,
+    phase,
+    drive,
+    blockedFlash,
+    countdown,
+    elapsed,
+    best,
+    isNearGrid,
+    onlineSessionId,
+    snapshot,
+  } = view;
+  const isOnline = Boolean(onlineSessionId && snapshot);
+  const localOnlineDriver =
+    onlineSessionId && snapshot
+      ? snapshot.drivers.find((driver) => driver.id === onlineSessionId)
+      : undefined;
 
   ctx.drawImage(view.trackLayer, 0, 0);
   paintHarborEmberEffects(ctx, course, view.frameAt);
 
   if (onlineSessionId && snapshot) {
     for (const [index, driver] of snapshot.drivers.entries()) {
-      const onPodium = snapshot.phase === 'podium' && snapshot.podium.some((place) => place.id === driver.id);
+      const onPodium =
+        snapshot.phase === 'podium' && snapshot.podium.some((place) => place.id === driver.id);
       if (onPodium || !driver.mounted || snapshot.phase === 'podium') {
         paintDriverSprite(ctx, driver.x, driver.y);
       } else {
@@ -105,12 +115,16 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
         label(ctx, driver.name, driver.x, driver.y - 16 - (driver.lift ?? 0), '#f9edce', 7, 'center');
       }
     }
-    if (phase === 'walk' && snapshot.phase === 'lobby' && isNearGrid) {
+    if (
+      phase === 'walk' &&
+      (snapshot.phase === 'lobby' || snapshot.phase === 'podium') &&
+      isNearGrid
+    ) {
       label(ctx, 'X  MOUNT', course.grid.x, course.grid.y + 23, course.accent, 8, 'center');
     }
   } else if (phase === 'walk') {
     paintKartSprite(ctx, course.grid.x, course.grid.y, 0, '#eaca49');
-    paintDriverSprite(ctx, x, y);
+    paintDriverSprite(ctx, drive.x, drive.y);
     if (isNearGrid) {
       box(ctx, course.grid.x - 30, course.grid.y + 16, 60, 14, '#172733');
       label(ctx, 'X  MOUNT', course.grid.x, course.grid.y + 26, course.accent, 8, 'center');
@@ -118,28 +132,29 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
   } else if (phase === 'finish') {
     paintDriverSprite(ctx, course.podium.x, course.podium.y - 11);
   } else {
-    box(ctx, x - 8, y - 13 - lift, 17, 2, boost > 0 ? '#73eee0' : '#dafa85');
-    if (blockedFlash > 0) box(ctx, x - 7, y + 9, 14, 2, '#ff885f');
-    paintKartSprite(ctx, x, y, angle, '#eaca49', lift, boost > 0);
+    box(ctx, drive.x - 8, drive.y - 13 - drive.lift, 17, 2, drive.boost > 0 ? '#73eee0' : '#dafa85');
+    if (blockedFlash > 0) box(ctx, drive.x - 7, drive.y + 9, 14, 2, '#ff885f');
+    paintKartSprite(ctx, drive.x, drive.y, drive.angle, '#eaca49', drive.lift, drive.boost > 0);
   }
 
   box(ctx, 8, 8, 120, 37, '#182431');
   box(ctx, 8, 8, 2, 37, '#d9f681');
-  label(
-    ctx,
-    phase === 'walk' ? 'ON FOOT' : phase === 'practice' ? 'PRACTICE' : 'TIME TRIAL',
-    16,
-    20,
-    '#c3dc9e',
-    8,
-  );
+  const modeHeading =
+    phase === 'walk'
+      ? 'ON FOOT'
+      : isOnline
+        ? 'MULTIPLAYER'
+        : phase === 'practice'
+          ? 'PRACTICE'
+          : 'TIME TRIAL';
+  label(ctx, modeHeading, 16, 20, '#c3dc9e', 8);
   label(
     ctx,
     phase === 'walk'
       ? 'FIND THE GRID'
-      : phase === 'finish'
+      : phase === 'finish' || phase === 'finished'
         ? 'FINISHED'
-        : `LAP ${Math.min(KART_LAPS, laps + 1)} / ${KART_LAPS}`,
+        : `LAP ${Math.min(KART_LAPS, drive.lap + 1)} / ${KART_LAPS}`,
     16,
     37,
     '#fcf3db',
@@ -147,16 +162,22 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
   );
 
   box(ctx, 513, 8, 119, 37, '#182431');
-  const winningTime = phase === 'finish' && onlineSessionId && snapshot ? snapshot.podium[0]?.seconds : undefined;
-  label(ctx, phase === 'finish' && onlineSessionId ? 'WINNING TIME' : 'TIME', 522, 20, '#aebabf', 7);
-  label(
-    ctx,
-    phase === 'finish' && onlineSessionId && !winningTime ? '--:--.--' : formatRaceTime(winningTime ?? elapsed),
-    522,
-    37,
-    '#faf4da',
-    14,
-  );
+  const winningTime =
+    isOnline && snapshot && snapshot.phase === 'podium' ? snapshot.podium[0]?.seconds : undefined;
+  const timerHeading =
+    isOnline && snapshot?.phase === 'podium'
+      ? 'WINNING TIME'
+      : phase === 'finished'
+        ? 'FINISH TIME'
+        : 'TIME';
+  const displayedTime =
+    phase === 'finished' && localOnlineDriver && localOnlineDriver.finishSeconds > 0
+      ? formatRaceTime(localOnlineDriver.finishSeconds)
+      : isOnline && snapshot?.phase === 'podium' && !winningTime
+        ? '--:--.--'
+        : formatRaceTime(winningTime ?? elapsed);
+  label(ctx, timerHeading, 522, 20, '#aebabf', 7);
+  label(ctx, displayedTime, 522, 37, '#faf4da', 14);
   box(ctx, 630, 8, 2, 37, '#77d7c6');
 
   if (phase === 'walk') {
@@ -166,15 +187,16 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
     box(ctx, 8, 368, 159, 23, '#182431');
     label(
       ctx,
-      boost > 0 ? '◆ BOOST ACTIVE' : '◇ BOOST  /  DRIVE OVER ARROWS',
+      drive.boost > 0 ? '◆ BOOST ACTIVE' : '◇ BOOST  /  DRIVE OVER ARROWS',
       16,
       382,
-      boost > 0 ? '#a6ffdb' : '#b0c9c1',
+      drive.boost > 0 ? '#a6ffdb' : '#b0c9c1',
       7,
     );
   }
 
-  if (best) {
+  // Solo best time stays separate from multiplayer races.
+  if (!isOnline && best) {
     box(ctx, 514, 368, 118, 23, '#182431');
     label(ctx, `BEST  ${formatRaceTime(best)}`, 522, 382, '#c8ec91', 8);
   }
@@ -186,7 +208,14 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
     label(ctx, String(Math.max(1, Math.ceil(countdown))), 320, 243, '#fff2ca', 44, 'center');
   }
 
-  if (phase === 'finish' && onlineSessionId && snapshot) {
+  if (phase === 'finished') {
+    box(ctx, 197, 198, 246, 56, '#172733');
+    box(ctx, 197, 198, 246, 2, course.accent);
+    label(ctx, 'FINISHED', 320, 222, course.accent, 15, 'center');
+    label(ctx, 'WAITING FOR OTHER DRIVERS', 320, 241, '#b3c0cd', 8, 'center');
+  }
+
+  if (isOnline && snapshot && snapshot.phase === 'podium') {
     box(ctx, 198, 190, 244, 103, '#172733');
     box(ctx, 198, 190, 244, 2, course.accent);
     label(ctx, 'PODIUM  /  TOP 3', 212, 208, course.accent, 11);
@@ -197,7 +226,7 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
       label(ctx, `${index + 1}  ${standing.name}`, 212, 231 + index * 16, '#ece6d0', 10);
       label(ctx, formatRaceTime(standing.seconds), 428, 231 + index * 16, '#ece6d0', 10, 'right');
     }
-  } else if (phase === 'finish') {
+  } else if (!isOnline && phase === 'finish') {
     box(ctx, 197, 190, 226, 85, '#172733');
     box(ctx, 197, 190, 226, 2, course.accent);
     label(ctx, `WINNER • ${formatRaceTime(elapsed)}`, 310, 224, course.accent, 17, 'center');
@@ -205,13 +234,13 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
   }
 
   if (phase === 'race') {
-    const gate = course.gates[checkpoints];
+    const gate = course.gates[drive.gate];
     const horizontal = gate.direction === 'east' || gate.direction === 'west';
     for (let offset = -14; offset <= 14; offset += 7) {
       if (horizontal) box(ctx, gate.x - 1, gate.y + offset, 2, 3, '#f7e6a6');
       else box(ctx, gate.x + offset, gate.y - 1, 3, 2, '#f7e6a6');
     }
     box(ctx, 8, 346, 138, 16, '#182431');
-    label(ctx, `CHECKPOINT ${checkpoints} / ${course.gates.length - 1}`, 16, 357, course.accent, 8);
+    label(ctx, `CHECKPOINT ${drive.gate} / ${course.gates.length - 1}`, 16, 357, course.accent, 8);
   }
 }

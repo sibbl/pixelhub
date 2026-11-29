@@ -23,14 +23,23 @@ export interface PreviewConfig {
 const DEFAULT_PREVIEW_PORT = 5175;
 const DEFAULT_KART_SCORES_FILE = '.kart-scores.json';
 
+function parsePort(raw: string, min: number, max: number, label: string): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`Invalid ${label}: ${raw}`);
+  }
+  const port = Number.parseInt(raw, 10);
+  if (!Number.isInteger(port) || port < min || port > max) {
+    throw new Error(`Invalid ${label}: ${raw}`);
+  }
+  return port;
+}
+
 /** Reads configuration from the environment. Secrets are never hardcoded. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const rawPort = env.PORT ?? String(DEFAULT_PORT);
-  const port = Number.parseInt(rawPort, 10);
-  if (Number.isNaN(port) || port <= 0 || port > 65535) {
-    throw new Error(`Invalid PORT: ${rawPort}`);
-  }
+  const port = parsePort(env.PORT ?? String(DEFAULT_PORT), 1, 65535, 'PORT');
 
+  // TODO(M3, proximity audio): when LIVEKIT_* are set, the server will issue
+  // LiveKit access tokens scoped per room/participant. See src/audio/livekit.ts.
   const livekit =
     env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET
       ? { url: env.LIVEKIT_URL, apiKey: env.LIVEKIT_API_KEY, apiSecret: env.LIVEKIT_API_SECRET }
@@ -46,11 +55,7 @@ export function loadPreviewConfig(
   argv: readonly string[] = process.argv,
   env: NodeJS.ProcessEnv = process.env,
 ): PreviewConfig {
-  const rawPort = env.PORT ?? String(DEFAULT_PREVIEW_PORT);
-  const port = Number(rawPort);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
-    throw new Error(`Invalid preview port: ${rawPort}`);
-  }
+  const port = parsePort(env.PORT ?? String(DEFAULT_PREVIEW_PORT), 1024, 65535, 'preview port');
   const siteDir = resolve(argv[2] ?? 'client/dist');
   return { port, siteDir };
 }

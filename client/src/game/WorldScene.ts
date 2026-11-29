@@ -5,6 +5,7 @@ import {
   PROXIMITY_RADIUS,
   TILE_SIZE,
   createWorldMap,
+  inputsEqual,
   isWithinProximity,
   stepPlayer,
   type MovementInput,
@@ -20,9 +21,6 @@ interface TrackedPlayer {
   target: Position;
   readonly isLocal: boolean;
 }
-
-const inputsEqual = (a: MovementInput, b: MovementInput): boolean =>
-  a.up === b.up && a.down === b.down && a.left === b.left && a.right === b.right;
 
 export class WorldScene extends Phaser.Scene {
   private readonly room: Room;

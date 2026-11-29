@@ -54,9 +54,11 @@ if (require.main === module) {
   server
     .listen(previewConfig.port, '127.0.0.1')
     .then(() => {
+      // eslint-disable-next-line no-console
       console.info(`PixelHub kart preview: http://127.0.0.1:${previewConfig.port}/kart.html`);
     })
     .catch((err) => {
+      // eslint-disable-next-line no-console
       console.error(err);
       process.exit(1);
     });

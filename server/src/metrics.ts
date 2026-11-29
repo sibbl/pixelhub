@@ -30,3 +30,21 @@ export const voiceTokensIssuedTotal = new Counter({
   help: 'Total LiveKit voice tokens issued',
   registers: [registry],
 });
+
+export const kartPlayersConnected = new Gauge({
+  name: 'pixelhub_kart_players_connected',
+  help: 'Players currently connected to Grand Prix kart rooms',
+  registers: [registry],
+});
+
+export const kartRacesStartedTotal = new Counter({
+  name: 'pixelhub_kart_races_started_total',
+  help: 'Total multiplayer kart races started since server start',
+  registers: [registry],
+});
+
+export const kartRacesCompletedTotal = new Counter({
+  name: 'pixelhub_kart_races_completed_total',
+  help: 'Total multiplayer kart races completed since server start',
+  registers: [registry],
+});

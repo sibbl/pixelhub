@@ -59,8 +59,9 @@ export function createKartScoreStore(filePath: string): KartScoreStore {
       writeFileSync(tmpPath, JSON.stringify(boards), { mode: 0o600 });
       renameSync(tmpPath, filePath);
     } catch (error) {
-      console.warn(
-        'Could not persist the kart scores; kept this process’s scores in memory.',
+      // eslint-disable-next-line no-console
+      console.error(
+        'Could not persist kart scores; kept this process’s scores in memory.',
         error,
       );
     }
@@ -70,10 +71,15 @@ export function createKartScoreStore(filePath: string): KartScoreStore {
   return { getBoards, recordScores };
 }
 
-const defaultStore = createKartScoreStore(loadConfig().kartScoresFile);
+let cachedDefaultStore: KartScoreStore | undefined;
+
+export function getDefaultKartScoreStore(): KartScoreStore {
+  cachedDefaultStore ??= createKartScoreStore(loadConfig().kartScoresFile);
+  return cachedDefaultStore;
+}
 
 export function kartBoards(course: CourseId, now = new Date()): KartBoards {
-  return defaultStore.getBoards(course, now);
+  return getDefaultKartScoreStore().getBoards(course, now);
 }
 
 export function recordKartScores(
@@ -81,5 +87,5 @@ export function recordKartScores(
   entries: readonly RankedKartScore[],
   now = new Date(),
 ): KartBoards {
-  return defaultStore.recordScores(course, entries, now);
+  return getDefaultKartScoreStore().recordScores(course, entries, now);
 }

@@ -10,13 +10,17 @@ export type BlockedRect = Readonly<{ minX: number; maxX: number; minY: number; m
 export type OffroadSurface = 'grass' | 'ash' | 'sand';
 export type Surface = 'asphalt' | OffroadSurface | 'blocked';
 
+export type CourseTrackGeometry =
+  | Readonly<{ kind: 'oval' }>
+  | Readonly<{ kind: 'polyline'; points: readonly Point[] }>;
+
 export type Course = Readonly<{
   id: CourseId;
   name: string;
   theme: string;
   accent: string;
   offroadSurface: OffroadSurface;
-  line: readonly Point[];
+  track: CourseTrackGeometry;
   halfWidth: number;
   grid: Point;
   gates: readonly Gate[];
@@ -52,7 +56,7 @@ export const courses: readonly Course[] = [
     theme: '01 · HARBOR',
     accent: '#dfff78',
     offroadSurface: 'grass',
-    line: [],
+    track: { kind: 'oval' },
     halfWidth: 25,
     grid: pt(324, 341),
     gates: [
@@ -86,22 +90,25 @@ export const courses: readonly Course[] = [
     theme: '02 · CASTLE',
     accent: '#ffac72',
     offroadSurface: 'ash',
-    line: [
-      pt(94, 119),
-      pt(140, 70),
-      pt(487, 70),
-      pt(557, 120),
-      pt(557, 223),
-      pt(491, 259),
-      pt(518, 303),
-      pt(466, 337),
-      pt(387, 318),
-      pt(330, 350),
-      pt(168, 350),
-      pt(92, 283),
-      pt(92, 190),
-      pt(145, 153),
-    ],
+    track: {
+      kind: 'polyline',
+      points: [
+        pt(94, 119),
+        pt(140, 70),
+        pt(487, 70),
+        pt(557, 120),
+        pt(557, 223),
+        pt(491, 259),
+        pt(518, 303),
+        pt(466, 337),
+        pt(387, 318),
+        pt(330, 350),
+        pt(168, 350),
+        pt(92, 283),
+        pt(92, 190),
+        pt(145, 153),
+      ],
+    },
     halfWidth: 24,
     grid: pt(284, 350),
     gates: [
@@ -131,23 +138,26 @@ export const courses: readonly Course[] = [
     theme: '03 · BEACH',
     accent: '#7aefe5',
     offroadSurface: 'sand',
-    line: [
-      pt(102, 115),
-      pt(155, 66),
-      pt(466, 66),
-      pt(537, 107),
-      pt(570, 172),
-      pt(531, 234),
-      pt(553, 291),
-      pt(497, 341),
-      pt(373, 341),
-      pt(323, 301),
-      pt(218, 301),
-      pt(159, 341),
-      pt(106, 341),
-      pt(67, 288),
-      pt(67, 169),
-    ],
+    track: {
+      kind: 'polyline',
+      points: [
+        pt(102, 115),
+        pt(155, 66),
+        pt(466, 66),
+        pt(537, 107),
+        pt(570, 172),
+        pt(531, 234),
+        pt(553, 291),
+        pt(497, 341),
+        pt(373, 341),
+        pt(323, 301),
+        pt(218, 301),
+        pt(159, 341),
+        pt(106, 341),
+        pt(67, 288),
+        pt(67, 169),
+      ],
+    },
     halfWidth: 23,
     grid: pt(452, 341),
     gates: [
@@ -247,11 +257,12 @@ function isRampChannel(course: Course, x: number, y: number): boolean {
 }
 
 export function isRoad(course: Course, x: number, y: number, pad = 0): boolean {
-  if (!course.line.length) return insideRoad(x, y, pad);
+  if (course.track.kind === 'oval') return insideRoad(x, y, pad);
   if (isRampChannel(course, x, y)) return false;
-  return course.line.some(
+  const { points } = course.track;
+  return points.some(
     (start, index) =>
-      segmentDistanceSquared(x, y, start, course.line[(index + 1) % course.line.length]) <=
+      segmentDistanceSquared(x, y, start, points[(index + 1) % points.length]) <=
       (course.halfWidth + pad) ** 2,
   );
 }

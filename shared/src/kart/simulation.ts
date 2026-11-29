@@ -20,6 +20,8 @@ export const KART_MAX_RACERS = 8;
 export const KART_COUNTDOWN_MS = 3000;
 export const KART_RACE_TIMEOUT_MS = 120_000;
 export const KART_FINISH_WINDOW_MS = 18_000;
+export const KART_LEADERBOARD_RATE_MAX = 6;
+export const KART_LEADERBOARD_RATE_WINDOW_MS = 5000;
 
 export type KartDriveState = Readonly<{
   x: number;
@@ -44,8 +46,19 @@ export type KartDriveStepResult = Readonly<{
   finishFraction: number | undefined;
 }>;
 
-export function kartInputsEqual(a: MovementInput, b: MovementInput): boolean {
+export function inputsEqual(a: MovementInput, b: MovementInput): boolean {
   return a.up === b.up && a.down === b.down && a.left === b.left && a.right === b.right;
+}
+
+export const kartInputsEqual = inputsEqual;
+
+export function computeFinishSeconds(
+  elapsedSeconds: number,
+  dt: number,
+  finishFraction: number | undefined,
+): number {
+  const fraction = finishFraction ?? 1;
+  return Math.max(0.001, elapsedSeconds - dt * (1 - fraction));
 }
 
 export function isOnBoostPad(course: Course, x: number, y: number): boolean {

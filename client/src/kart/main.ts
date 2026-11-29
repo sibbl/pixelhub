@@ -2,31 +2,34 @@
 import {
   IDLE_INPUT,
   KART_LAPS,
-  KART_ROOM_NAME,
   KartMessageType,
   atGrid,
+  computeFinishSeconds,
   courses,
-  kartInputsEqual,
+  inputsEqual,
   stepKartDrive,
   stepKartWalk,
   type Course,
   type KartBoards,
-  type KartFlight,
-  type KartPhase,
-  type KartPlayer,
+  type KartDriveState,
   type KartSnapshot,
   type MovementInput,
   type Period,
-  type RaceStanding,
   type Score,
 } from '@pixelhub/shared';
-import { Client, type Room } from 'colyseus.js';
-import { buildEndpoint } from '../net/connection';
+import type { Room } from 'colyseus.js';
 import { setupTouchControls } from '../ui/touchControls';
 import { formatRaceTime } from './canvasDraw';
 import { paintCourse } from './courseArt';
 import { createKartAudio, type KartAudio } from './kartAudio';
-import { paintKartFrame, type LocalKartPhase } from './renderer';
+import {
+  KartOnlinePredictor,
+  connectKartRoom,
+  deriveOnlineHudState,
+  type LocalKartPhase,
+  type RemoteKartState,
+} from './onlineClient';
+import { paintKartFrame } from './renderer';
 import {
   appendLocalScore,
   readBestTime,
@@ -35,57 +38,12 @@ import {
   saveBestTime,
 } from './storage';
 
-interface RemoteKartState {
-  readonly phase: KartPhase;
-  readonly host: string;
-  readonly countdown: number;
-  readonly elapsed: number;
-  readonly canStart: boolean;
-  readonly drivers?: { forEach(cb: (driver: KartPlayer) => void): void };
-  readonly podium?: { forEach(cb: (standing: RaceStanding) => void): void };
-}
-
-function snapshotFromRoomState(state: RemoteKartState): KartSnapshot {
-  const drivers: KartPlayer[] = [];
-  state.drivers?.forEach((driver) => {
-    drivers.push({
-      id: driver.id,
-      name: driver.name,
-      x: driver.x,
-      y: driver.y,
-      angle: driver.angle,
-      boost: driver.boost,
-      lift: driver.lift,
-      lap: driver.lap,
-      gate: driver.gate,
-      mounted: driver.mounted,
-      finished: driver.finished,
-    });
-  });
-  const podium: RaceStanding[] = [];
-  state.podium?.forEach((standing) => {
-    podium.push({
-      id: standing.id,
-      name: standing.name,
-      seconds: standing.seconds,
-    });
-  });
-  return {
-    phase: state.phase,
-    host: state.host,
-    countdown: state.countdown,
-    elapsed: state.elapsed,
-    canStart: state.canStart,
-    drivers,
-    podium,
-  };
-}
-
 const canvas = document.querySelector<HTMLCanvasElement>('#track')!;
 const ctx = canvas.getContext('2d')!;
 const raceButton = document.querySelector<HTMLButtonElement>('#race')!;
 const muteButton = document.querySelector<HTMLButtonElement>('#mute')!;
 const statusText = document.querySelector<HTMLElement>('#status')!;
+const modeLabel = document.querySelector<HTMLElement>('#mode-label');
 
 const trackLayer = document.createElement('canvas');
 trackLayer.width = 640;
@@ -110,6 +68,7 @@ const scoreboardElements = {
 };
 const periodButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-period]')];
 
+const predictor = new KartOnlinePredictor();
 let room: Room<RemoteKartState> | undefined;
 let onlineSnapshot: KartSnapshot | undefined;
 let serverScores: KartBoards | undefined;
@@ -119,24 +78,28 @@ let connectionGeneration = 0;
 let previousCountdown = 0;
 let nameForRoom = '';
 
+const initialDriveState = (target: Course): KartDriveState => ({
+  x: target.approach[0].x,
+  y: target.approach[0].y,
+  angle: 0,
+  boost: 0,
+  lift: 0,
+  flight: undefined,
+  lap: 0,
+  gate: 0,
+});
+
 let period: Period = 'week';
 let course: Course = courses[0];
 let audio: KartAudio | undefined;
-let x = course.approach[0].x;
-let y = course.approach[0].y;
-let angle = 0;
-let boost = 0;
+let drive: KartDriveState = initialDriveState(course);
 let elapsed = 0;
 let countdown = 0;
 let lastCount = 0;
 let blockedFlash = 0;
-let checkpoints = 0;
-let laps = 0;
 let best = readBestTime(course);
 let localScores: Score[] = readLocalScores(course);
 let muted = false;
-let flight: KartFlight | undefined;
-let lift = 0;
 let phase: LocalKartPhase = 'walk';
 let frameAt = performance.now();
 let isNearGrid = false;
@@ -152,7 +115,7 @@ function readDrivingInput(): MovementInput {
 }
 
 function syncOnlineInput(input: MovementInput): void {
-  if (!room || kartInputsEqual(input, lastSentInput)) return;
+  if (!room || inputsEqual(input, lastSentInput)) return;
   room.send(KartMessageType.Input, input);
   lastSentInput = input;
 }
@@ -173,27 +136,12 @@ function renderScores(): void {
 
 function updateStatus(): void {
   if (room && onlineSnapshot) {
-    const me = onlineSnapshot.drivers.find((driver) => driver.id === room?.sessionId);
-    if (!me) return;
-    const isHost = onlineSnapshot.host === me.id;
-    const canMount =
-      !me.mounted && isNearGrid && (onlineSnapshot.phase === 'lobby' || onlineSnapshot.phase === 'podium');
-    raceButton.disabled = !(canMount || (isHost && onlineSnapshot.canStart));
-    raceButton.firstChild!.textContent =
-      isHost && onlineSnapshot.canStart
-        ? onlineSnapshot.phase === 'podium'
-          ? 'Rematch '
-          : 'Start multiplayer '
-        : !me.mounted
-          ? 'Mount kart '
-          : onlineSnapshot.phase === 'lobby'
-            ? 'Waiting for host '
-            : 'Race running ';
-    statusText.textContent = !me.mounted
-      ? 'Follow the marked path to the grid.'
-      : onlineSnapshot.phase === 'lobby' && !onlineSnapshot.canStart
-        ? 'Waiting for a second driver to mount.'
-        : `Multiplayer ${onlineSnapshot.phase}`;
+    const hud = deriveOnlineHudState(onlineSnapshot, room.sessionId, isNearGrid);
+    if (!hud) return;
+    raceButton.disabled = hud.buttonDisabled;
+    raceButton.firstChild!.textContent = hud.buttonLabel;
+    statusText.textContent = hud.statusText;
+    onlineStatus.textContent = hud.onlineSummary;
     return;
   }
 
@@ -205,7 +153,7 @@ function updateStatus(): void {
       : phase === 'finish'
         ? `Race complete. Time: ${formatRaceTime(elapsed)}`
         : phase === 'race'
-          ? `Lap ${laps + 1} of ${KART_LAPS}`
+          ? `Lap ${drive.lap + 1} of ${KART_LAPS}`
           : phase === 'countdown'
             ? 'Get ready'
             : 'Practice. Start a time trial when ready.';
@@ -226,14 +174,9 @@ function enterCourse(next: Course): void {
   best = readBestTime(next);
   localScores = readLocalScores(next);
   phase = 'walk';
-  x = course.approach[0].x;
-  y = course.approach[0].y;
+  drive = initialDriveState(next);
   elapsed = 0;
-  laps = 0;
-  boost = 0;
-  flight = undefined;
-  lift = 0;
-  checkpoints = 0;
+  blockedFlash = 0;
   keys.clear();
   touch.reset();
   audio?.drive(0, 0, false);
@@ -257,42 +200,44 @@ function leaveOnline(): void {
   onlineSnapshot = undefined;
   serverScores = undefined;
   lastSentInput = IDLE_INPUT;
+  predictor.reset();
   if (previous) void previous.leave();
   onlineButton.textContent = 'Join race room';
   onlineButton.disabled = false;
   onlineName.disabled = false;
   onlineStatus.textContent = 'Solo practice';
+  if (modeLabel) modeLabel.textContent = 'LOCAL TIME TRIAL';
   renderScores();
 }
 
 function applySnapshot(snapshot: KartSnapshot): void {
+  if (!room) return;
   const me = snapshot.drivers.find((driver) => driver.id === room?.sessionId);
   if (!me) return;
+
   const previousPhase = onlineSnapshot?.phase;
+  const wasBoosting = drive.boost > 0;
   onlineSnapshot = snapshot;
-  const wasBoosting = boost > 0;
-  x = me.x;
-  y = me.y;
-  angle = me.angle;
-  boost = me.boost;
-  lift = me.lift ?? 0;
-  laps = me.lap;
-  checkpoints = me.gate;
+  predictor.reconcile(snapshot, room.sessionId);
+
+  drive = {
+    x: me.x,
+    y: me.y,
+    angle: me.angle,
+    boost: me.boost,
+    lift: me.lift,
+    flight: undefined,
+    lap: me.lap,
+    gate: me.gate,
+  };
   countdown = snapshot.countdown;
   elapsed = snapshot.elapsed;
-  isNearGrid = atGrid(course, x, y);
-  phase =
-    snapshot.phase === 'podium'
-      ? 'finish'
-      : snapshot.phase === 'countdown' && me.mounted
-        ? 'countdown'
-        : snapshot.phase === 'race' && me.mounted
-          ? 'race'
-          : me.mounted
-            ? 'practice'
-            : 'walk';
+  isNearGrid = atGrid(course, me.x, me.y);
 
-  if (!wasBoosting && boost > 0) audio?.cue('boost');
+  const hud = deriveOnlineHudState(snapshot, room.sessionId, isNearGrid);
+  if (hud) phase = hud.phase;
+
+  if (!wasBoosting && me.boost > 0) audio?.cue('boost');
   if (snapshot.phase === 'countdown' && countdown !== previousCountdown) {
     audio?.cue('tick');
     previousCountdown = countdown;
@@ -302,89 +247,89 @@ function applySnapshot(snapshot: KartSnapshot): void {
 
   const input = readDrivingInput();
   const moving = (input.left !== input.right || input.up !== input.down) && me.mounted && snapshot.phase === 'race';
-  audio?.drive(moving ? (boost > 0 ? 1 : 0.6) : 0, moving ? 0.8 : 0, me.mounted && snapshot.phase === 'race' && !me.finished);
-
-  const racers = snapshot.drivers.filter((driver) => driver.mounted).length;
-  const detail =
-    snapshot.phase === 'lobby'
-      ? `${racers}/8 on grid`
-      : snapshot.phase === 'podium'
-        ? 'Podium'
-        : `${racers} racing`;
-  onlineStatus.textContent = `${snapshot.drivers.length} online · ${detail}`;
+  audio?.drive(
+    moving ? (me.boost > 0 ? 1 : 0.6) : 0,
+    moving ? 0.8 : 0,
+    me.mounted && (snapshot.phase === 'race' || snapshot.phase === 'countdown') && !me.finished,
+  );
   updateStatus();
 }
 
 async function joinOnline(): Promise<void> {
-  const name = nameForRoom.trim();
-  if (!name) return;
   const generation = ++connectionGeneration;
   const expectedCourse = course.id;
   joining = true;
   onlineButton.disabled = true;
   onlineStatus.textContent = 'Connecting…';
-  try {
-    const nextRoom = await new Client(buildEndpoint()).joinOrCreate<RemoteKartState>(KART_ROOM_NAME, {
-      name,
-      course: expectedCourse,
-    });
-    if (generation !== connectionGeneration || course.id !== expectedCourse) {
-      await nextRoom.leave();
-      return;
-    }
-    room = nextRoom;
-    lastSentInput = IDLE_INPUT;
-    joining = false;
-    previousCountdown = 0;
-    keys.clear();
-    touch.reset();
-    onlineButton.disabled = false;
-    onlineButton.textContent = 'Leave race room';
-    onlineName.disabled = true;
-    onlineStatus.textContent = 'Finding the other drivers…';
 
-    nextRoom.onStateChange((state: RemoteKartState) => {
-      if (room === nextRoom) applySnapshot(snapshotFromRoomState(state));
-    });
-    nextRoom.onMessage(KartMessageType.Leaderboard, (boards: KartBoards) => {
-      if (room === nextRoom) {
+  let connectedRoom: Room<RemoteKartState> | undefined;
+  const result = await connectKartRoom(expectedCourse, nameForRoom, {
+    onSnapshot: (snapshot) => {
+      if (room && room === connectedRoom) applySnapshot(snapshot);
+    },
+    onLeaderboard: (boards) => {
+      if (room && room === connectedRoom) {
         serverScores = boards;
         renderScores();
       }
-    });
-    nextRoom.onLeave(() => {
-      if (room === nextRoom) {
+    },
+    onLeave: () => {
+      if (room && room === connectedRoom) {
         leaveOnline();
         enterCourse(course);
         onlineStatus.textContent = 'Connection closed; solo practice.';
       }
-    });
-    nextRoom.send(KartMessageType.Leaderboard);
-    canvas.focus({ preventScroll: true });
-    renderScores();
-  } catch {
+    },
+  });
+
+  if (!result.ok) {
     if (generation === connectionGeneration) {
       joining = false;
       onlineButton.disabled = false;
-      onlineStatus.textContent = 'Race server unavailable; solo practice.';
+      onlineStatus.textContent = result.message;
     }
+    return;
   }
+
+  connectedRoom = result.room;
+  if (generation !== connectionGeneration || course.id !== expectedCourse) {
+    await connectedRoom.leave();
+    return;
+  }
+
+  room = connectedRoom;
+  lastSentInput = IDLE_INPUT;
+  predictor.reset();
+  joining = false;
+  previousCountdown = 0;
+  keys.clear();
+  touch.reset();
+  onlineButton.disabled = false;
+  onlineButton.textContent = 'Leave race room';
+  onlineName.disabled = true;
+  onlineStatus.textContent = 'Finding the other drivers…';
+  if (modeLabel) modeLabel.textContent = 'MULTIPLAYER RACE';
+  canvas.focus({ preventScroll: true });
+  renderScores();
 }
 
 function resetSolo(nextPhase: 'countdown' | 'practice'): void {
-  x = course.grid.x;
-  y = course.grid.y;
-  angle = 0;
-  boost = 0;
-  flight = undefined;
-  lift = 0;
+  drive = {
+    x: course.grid.x,
+    y: course.grid.y,
+    angle: 0,
+    boost: 0,
+    lift: 0,
+    flight: undefined,
+    lap: 0,
+    gate: 0,
+  };
   blockedFlash = 0;
-  checkpoints = 0;
-  laps = 0;
   elapsed = 0;
   countdown = 3;
   lastCount = 3;
   phase = nextPhase;
+  audio?.drive(0, 0, true);
   if (nextPhase === 'countdown') audio?.cue('tick');
   updateStatus();
 }
@@ -394,10 +339,9 @@ function stepSolo(dt: number): void {
   blockedFlash = Math.max(0, blockedFlash - dt);
 
   if (phase === 'walk') {
-    const nextPos = stepKartWalk(course, { x, y }, input, dt);
-    x = nextPos.x;
-    y = nextPos.y;
-    const near = atGrid(course, x, y);
+    const nextPos = stepKartWalk(course, drive, input, dt);
+    drive = { ...drive, x: nextPos.x, y: nextPos.y };
+    const near = atGrid(course, drive.x, drive.y);
     if (near !== isNearGrid) {
       isNearGrid = near;
       updateStatus();
@@ -405,14 +349,8 @@ function stepSolo(dt: number): void {
     return;
   }
 
-  const result = stepKartDrive(
-    course,
-    { x, y, angle, boost, lift, flight, lap: laps, gate: checkpoints },
-    input,
-    dt,
-    phase === 'race',
-  );
-  ({ x, y, angle, boost, lift, flight, lap: laps, gate: checkpoints } = result.state);
+  const result = stepKartDrive(course, drive, input, dt, phase === 'race');
+  drive = result.state;
 
   if (result.airborne) {
     if (result.launched) audio?.cue('boost');
@@ -425,15 +363,13 @@ function stepSolo(dt: number): void {
   }
   if (result.blocked) blockedFlash = 0.12;
   if (result.boostTriggered) audio?.cue('boost');
-  audio?.drive(!result.moved ? 0.1 : boost > 0 ? 1 : 0.6, 0.8, true);
+  audio?.drive(!result.moved ? 0.1 : drive.boost > 0 ? 1 : 0.6, 0.8, true);
 
   if (phase === 'race' && result.crossedLap) {
-    if (laps === KART_LAPS) {
-      const fraction = result.finishFraction ?? 1;
-      elapsed = Math.max(0.001, elapsed - dt * (1 - fraction));
+    if (drive.lap === KART_LAPS) {
+      elapsed = computeFinishSeconds(elapsed, dt, result.finishFraction);
       phase = 'finish';
-      x = course.podium.x;
-      y = course.podium.y;
+      drive = { ...drive, x: course.podium.x, y: course.podium.y };
       localScores = appendLocalScore(course, localScores, elapsed);
       if (!best || elapsed < best) {
         best = elapsed;
@@ -452,8 +388,22 @@ function frameLoop(now: number): void {
   const dt = Math.min(0.035, (now - frameAt) / 1000);
   frameAt = now;
 
+  let renderedSnapshot = onlineSnapshot;
   if (room) {
-    syncOnlineInput(readDrivingInput());
+    const input = readDrivingInput();
+    syncOnlineInput(input);
+    if (onlineSnapshot) {
+      renderedSnapshot = predictor.advance(course, onlineSnapshot, room.sessionId, input, dt);
+      const predictedMe = renderedSnapshot.drivers.find((driver) => driver.id === room?.sessionId);
+      if (predictedMe) {
+        drive = { ...drive, x: predictedMe.x, y: predictedMe.y, angle: predictedMe.angle, lift: predictedMe.lift };
+        const near = atGrid(course, predictedMe.x, predictedMe.y);
+        if (near !== isNearGrid) {
+          isNearGrid = near;
+          updateStatus();
+        }
+      }
+    }
   } else {
     if (phase === 'countdown') {
       countdown -= dt;
@@ -480,20 +430,14 @@ function frameLoop(now: number): void {
     trackLayer,
     frameAt,
     phase,
-    x,
-    y,
-    angle,
-    boost,
-    lift,
+    drive,
     blockedFlash,
-    laps,
-    checkpoints,
     countdown,
     elapsed,
     best,
     isNearGrid,
     onlineSessionId: room?.sessionId,
-    snapshot: onlineSnapshot,
+    snapshot: renderedSnapshot,
   });
   requestAnimationFrame(frameLoop);
 }

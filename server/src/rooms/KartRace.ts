@@ -6,6 +6,7 @@ import {
   KART_MAX_RACERS,
   KART_RACE_TIMEOUT_MS,
   atGrid,
+  computeFinishSeconds,
   drivingSurface,
   sanitizeInput,
   stepKartDrive,
@@ -57,6 +58,7 @@ export class KartRace {
       gate: 0,
       mounted: false,
       finished: false,
+      finishSeconds: 0,
       input: IDLE_INPUT,
       racing: false,
       flight: undefined,
@@ -111,7 +113,12 @@ export class KartRace {
 
     let slot = 0;
     for (const [entrantId, entrant] of this.entrants) {
-      const reset: Entrant = { ...entrant, finished: false, racing: entrant.mounted };
+      const reset: Entrant = {
+        ...entrant,
+        finished: false,
+        finishSeconds: 0,
+        racing: entrant.mounted,
+      };
       this.entrants.set(
         entrantId,
         entrant.mounted ? this.placeOnGrid(reset, slot++) : reset,
@@ -130,6 +137,7 @@ export class KartRace {
     const candidateY = this.course.grid.y + (slot % 2 ? 8 : -8);
     // Keep the back rows in-bounds on courses where the straight is shorter.
     const blocked = drivingSurface(this.course, candidateX, candidateY) === 'blocked';
+    // Preserve `entrant.input` so holding a direction across mount/countdown/rematch works with input-on-change clients.
     return {
       ...entrant,
       x: blocked ? this.course.grid.x : candidateX,
@@ -140,7 +148,6 @@ export class KartRace {
       lift: 0,
       lap: 0,
       gate: 0,
-      input: IDLE_INPUT,
     };
   }
 
@@ -198,10 +205,9 @@ export class KartRace {
       if (!this.firstFinishAt) {
         this.firstFinishAt = now;
       }
-      const fraction = result.finishFraction ?? 1;
-      const seconds = Math.max(0.001, (now - this.raceStartAt) / 1000 - dt * (1 - fraction));
+      const seconds = computeFinishSeconds((now - this.raceStartAt) / 1000, dt, result.finishFraction);
       this.finishes = [...this.finishes, { id: updated.id, name: updated.name, seconds }];
-      return { ...updated, finished: true, boost: 0 };
+      return { ...updated, finished: true, finishSeconds: seconds, boost: 0 };
     }
     return updated;
   }
@@ -215,7 +221,7 @@ export class KartRace {
       elapsed: this.phase === 'race' ? Math.max(0, (now - this.raceStartAt) / 1000) : 0,
       canStart: (this.phase === 'lobby' || this.phase === 'podium') && this.mountedEntrants().length >= 2,
       drivers: [...this.entrants.values()].map(
-        ({ id, name, x, y, angle, boost, lift, lap, gate, mounted, finished }) => ({
+        ({ id, name, x, y, angle, boost, lift, lap, gate, mounted, finished, finishSeconds }) => ({
           id,
           name,
           x,
@@ -227,6 +233,7 @@ export class KartRace {
           gate,
           mounted,
           finished,
+          finishSeconds,
         }),
       ),
       podium: this.phase === 'podium' ? this.finishes.slice(0, 3) : [],

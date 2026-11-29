@@ -31,6 +31,7 @@ export type KartPlayer = Readonly<{
   gate: number;
   mounted: boolean;
   finished: boolean;
+  finishSeconds: number;
 }>;
 
 export type KartSnapshot = Readonly<{

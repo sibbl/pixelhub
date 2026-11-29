@@ -6,6 +6,7 @@ import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import { Client } from 'colyseus.js';
 import {
   COLYSEUS_PATH,
+  KART_LEADERBOARD_RATE_MAX,
   KART_ROOM_NAME,
   KartMessageType,
   type KartBoards,
@@ -13,9 +14,10 @@ import {
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import appConfig from '../src/app.config';
 import { createKartPreviewServer } from '../src/kart-preview';
+import { registry } from '../src/metrics';
 import { createKartScoreStore } from '../src/rooms/kartScores';
 import type { KartState } from '../src/rooms/schema/KartState';
-import { sleep, waitForMessage } from './helpers';
+import { collectMessages, sleep, waitForMessage } from './helpers';
 
 describe('KartRoom integration', () => {
   let colyseus: ColyseusTestServer;
@@ -77,6 +79,23 @@ describe('KartRoom integration', () => {
     await room.waitForNextPatch();
     expect(room.state.phase).toBe('countdown');
     expect(room.state.countdown).toBeGreaterThan(0);
+
+    const metricsOutput = await registry.metrics();
+    expect(metricsOutput).toContain('pixelhub_kart_players_connected 2');
+    expect(metricsOutput).toContain('pixelhub_kart_races_started_total');
+  });
+
+  it('rate-limits rapid leaderboard refresh requests', async () => {
+    const room = await colyseus.createRoom<KartState>(KART_ROOM_NAME, { course: 'harbor' });
+    const client = await colyseus.connectTo(room, { name: 'Ada' });
+    await waitForMessage<KartBoards>(client, KartMessageType.Leaderboard);
+
+    const collectedPromise = collectMessages<KartBoards>(client, KartMessageType.Leaderboard, 200);
+    for (let i = 0; i < KART_LEADERBOARD_RATE_MAX + 4; i++) {
+      client.send(KartMessageType.Leaderboard);
+    }
+    const received = await collectedPromise;
+    expect(received.length).toBe(KART_LEADERBOARD_RATE_MAX);
   });
 });
 
@@ -123,6 +142,7 @@ describe('kart-preview loopback server', () => {
 
       const client = new Client(`ws://127.0.0.1:${port}${COLYSEUS_PATH}`);
       const joined = await client.joinOrCreate(KART_ROOM_NAME, { name: 'Preview', course: 'harbor' });
+      joined.onMessage(KartMessageType.Leaderboard, () => {});
       const state = await new Promise<KartState>((resolve) => {
         joined.onStateChange.once((next) => resolve(next as KartState));
       });
