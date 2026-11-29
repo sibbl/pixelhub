@@ -1,4 +1,4 @@
-import { ROOM_NAME } from '@pixelhub/shared';
+import { KART_ROOM_NAME, ROOM_NAME } from '@pixelhub/shared';
 import config from '@colyseus/tools';
 import { registry } from './metrics';
 import { WorldRoom } from './rooms/WorldRoom';
@@ -7,7 +7,7 @@ import { KartRoom } from './rooms/KartRoom';
 export default config({
   initializeGameServer: (gameServer) => {
     gameServer.define(ROOM_NAME, WorldRoom);
-    gameServer.define('kart', KartRoom).filterBy(['course']);
+    gameServer.define(KART_ROOM_NAME, KartRoom).filterBy(['course']);
   },
 
   initializeExpress: (app) => {

@@ -1,20 +1,63 @@
-import {createServer} from 'node:http';
-import {resolve} from 'node:path';
-import {Server} from 'colyseus';
+import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
+import { COLYSEUS_PATH, KART_ROOM_NAME } from '@pixelhub/shared';
+import { Server } from 'colyseus';
 import express from 'express';
-import {ROOM_NAME} from '@pixelhub/shared';
-import {KartRoom} from './rooms/KartRoom';
-import {WorldRoom} from './rooms/WorldRoom';
+import { loadPreviewConfig, type PreviewConfig } from './config';
+import { KartRoom } from './rooms/KartRoom';
 
-const site=resolve(process.argv[2]??'client/dist');
-const port=Number(process.env.PORT??5175);
-if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid preview port.');
-const app=express();
-app.disable('x-powered-by');
-app.get('/health',(_req,res)=>{res.json({status:'ok',mode:'local-kart-preview'});});
-app.use(express.static(site));
-const server=new Server({server:createServer(app),greet:false});
-server.define('kart',KartRoom).filterBy(['course']);
-server.define(ROOM_NAME,WorldRoom);
-server.listen(port,'127.0.0.1').then(()=>console.log('PixelHub: http://127.0.0.1:'+port+'/kart.html'))
- .catch(err=>{console.error(err);process.exit(1);});
+export interface KartPreviewServer {
+  readonly server: Server;
+  readonly httpServer: HttpServer;
+}
+
+function stripColyseusPrefix(req: IncomingMessage): void {
+  if (!req.url) return;
+  if (req.url === COLYSEUS_PATH) {
+    req.url = '/';
+  } else if (
+    req.url.startsWith(`${COLYSEUS_PATH}/`) ||
+    req.url.startsWith(`${COLYSEUS_PATH}?`)
+  ) {
+    req.url = req.url.slice(COLYSEUS_PATH.length) || '/';
+  }
+}
+
+export function createKartPreviewServer(
+  config: PreviewConfig,
+  options: Readonly<{ gracefullyShutdown?: boolean }> = {},
+): KartPreviewServer {
+  const app = express();
+  app.disable('x-powered-by');
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', mode: 'local-kart-preview' });
+  });
+  app.use(express.static(config.siteDir));
+
+  const httpServer = createServer(app);
+  const server = new Server({
+    server: httpServer,
+    greet: false,
+    gracefullyShutdown: options.gracefullyShutdown ?? true,
+  });
+  server.define(KART_ROOM_NAME, KartRoom).filterBy(['course']);
+
+  // Mirror Vite/nginx proxy path rewriting so same-origin `/colyseus` works in loopback preview.
+  httpServer.prependListener('request', stripColyseusPrefix);
+  httpServer.prependListener('upgrade', stripColyseusPrefix);
+
+  return { server, httpServer };
+}
+
+if (require.main === module) {
+  const previewConfig = loadPreviewConfig();
+  const { server } = createKartPreviewServer(previewConfig);
+  server
+    .listen(previewConfig.port, '127.0.0.1')
+    .then(() => {
+      console.info(`PixelHub kart preview: http://127.0.0.1:${previewConfig.port}/kart.html`);
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}

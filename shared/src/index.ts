@@ -12,3 +12,4 @@ export * from './kart/jumps';
 export * from './kart/rules';
 export * from './kart/scores';
 export * from './kart/protocol';
+export * from './kart/simulation';
