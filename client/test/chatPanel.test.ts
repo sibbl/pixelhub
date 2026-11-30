@@ -79,6 +79,15 @@ describe('chat messages', () => {
     expect(item.textContent).toBe('Ada joined');
   });
 
+  it('renders race invitations and record holders as text with a working join button', () => {
+    const join = vi.fn();
+    panel.addKartEvent({ kind: 'record', course: 'seaside', roomId: 'r1', name: '<b>Ada</b>', seconds: 22.5 }, join);
+    expect(messagesEl().textContent).toContain('<b>Ada</b> set a new Seaside Sprint record of 0:22.50');
+    expect(messagesEl().querySelector('b')).toBeNull();
+    messagesEl().querySelector('button')!.click();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
   it('caps the rendered log at 100 messages, dropping the oldest', () => {
     for (let i = 0; i < 105; i += 1) {
       panel.addMessage(broadcast({ text: `msg ${i}` }), false);

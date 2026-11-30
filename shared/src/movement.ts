@@ -1,10 +1,19 @@
-import { isBoxBlocked } from './collision';
+import { isBoxBlocked, stopAtContact } from './collision';
 import { PLAYER_HITBOX, PLAYER_SPEED, TILE_SIZE } from './constants';
 import type { WorldMap } from './map';
 import type { MovementInput, Position } from './types';
 
 /** Longest step the simulation will integrate at once (guards huge dt). */
 const MAX_STEP_MS = 250;
+export const OFFICE_KART_CLEARANCE = 26;
+
+export function officeKartObstacles(
+  ownKart: number, drivers: Iterable<Position & { kartId: number }>, parked: Iterable<Position & { id: number }>,
+): Position[] {
+  if (!ownKart) return [];
+  return [...Array.from(drivers).filter((p) => p.kartId && p.kartId !== ownKart),
+    ...Array.from(parked).filter((p) => p.id !== ownKart)];
+}
 
 interface Direction {
   readonly dx: number;
@@ -31,6 +40,8 @@ export function stepPlayer(
   pos: Position,
   input: MovementInput,
   dtMs: number,
+  driving = false,
+  obstacles: readonly Position[] = [],
 ): Position {
   const dt = Math.min(Math.max(dtMs, 0), MAX_STEP_MS) / 1000;
   const { dx, dy } = directionFor(input);
@@ -38,16 +49,21 @@ export function stepPlayer(
     return pos;
   }
 
-  const dist = PLAYER_SPEED * dt;
+  // Substeps keep a kart from jumping a one-tile wall after a long frame.
+  const distance = (driving ? 260 : PLAYER_SPEED) * dt;
+  const steps = driving ? Math.max(1, Math.ceil(distance / PLAYER_HITBOX)) : 1;
+  const dist = distance / steps;
   const half = PLAYER_HITBOX / 2;
   const maxX = map.width * TILE_SIZE - half;
   const maxY = map.height * TILE_SIZE - half;
 
-  const tryX = Math.min(Math.max(pos.x + dx * dist, half), maxX);
-  const x = isBoxBlocked(map, tryX, pos.y, PLAYER_HITBOX) ? pos.x : tryX;
-
-  const tryY = Math.min(Math.max(pos.y + dy * dist, half), maxY);
-  const y = isBoxBlocked(map, x, tryY, PLAYER_HITBOX) ? pos.y : tryY;
+  let { x, y } = pos;
+  for (let i = 0; i < steps; i++) {
+    const tryX = stopAtContact({ x, y }, 'x', Math.min(Math.max(x + dx * dist, half), maxX), obstacles, OFFICE_KART_CLEARANCE);
+    if (!isBoxBlocked(map, tryX, y, PLAYER_HITBOX)) x = tryX;
+    const tryY = stopAtContact({ x, y }, 'y', Math.min(Math.max(y + dy * dist, half), maxY), obstacles, OFFICE_KART_CLEARANCE);
+    if (!isBoxBlocked(map, x, tryY, PLAYER_HITBOX)) y = tryY;
+  }
 
   return { x, y };
 }

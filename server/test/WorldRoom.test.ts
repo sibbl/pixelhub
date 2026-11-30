@@ -1,6 +1,7 @@
 import { boot, type ColyseusTestServer } from '@colyseus/testing';
 import {
   MAX_MESSAGE_LENGTH,
+  KartMessageType,
   MessageType,
   PLAYER_HITBOX,
   ROOM_NAME,
@@ -53,6 +54,63 @@ describe('WorldRoom', () => {
     player.y = ty * TILE_SIZE + TILE_SIZE / 2;
   }
 
+  it('delivers one horn per press at each office listener’s distance and keeps the track quiet', async () => {
+    const { room, clients } = await createRoomWithPlayers(['Driver', 'Alongside', 'Farther', 'At edge', 'At track']);
+    const [driver, alongside, farther, edge, atTrack] = clients;
+    placeAt(room, driver.sessionId, 18, 8);
+    const bay = [...room.state.parked.values()].find((kart) => kart.x === 18.5 * TILE_SIZE && kart.y === 8.5 * TILE_SIZE)!;
+    driver.send(MessageType.TakeKart, bay.id);
+    await room.waitForMessage(MessageType.TakeKart);
+    expect(room.state.players.get(driver.sessionId)?.kartId).toBe(bay.id);
+    placeAt(room, alongside.sessionId, 19, 8);
+    placeAt(room, farther.sessionId, 22, 8);
+    placeAt(room, edge.sessionId, 26, 8);
+    placeAt(room, atTrack.sessionId, 18, 8);
+    atTrack.send(MessageType.KartPresence, true);
+    await room.waitForMessage(MessageType.KartPresence);
+
+    const received = Promise.all(clients.map((client) => collectMessages<number>(client, KartMessageType.Honk, 200)));
+    const flashes = Promise.all(clients.map((client) => collectMessages<string>(client, KartMessageType.HonkFlash, 200)));
+    alongside.send(KartMessageType.Honk); // On foot.
+    driver.send(KartMessageType.Honk);
+    driver.send(KartMessageType.Honk); // Rapid repeat.
+    const [self, near, mid, outOfRange, inOverlay] = await received;
+    expect(self).toEqual([1]);
+    expect(near).toEqual([1]);
+    expect(mid).toHaveLength(1);
+    expect(mid[0]).toBeCloseTo(4 / 7);
+    expect(outOfRange).toEqual([]);
+    expect(inOverlay).toEqual([]);
+    expect(await flashes).toEqual([[driver.sessionId], [driver.sessionId], [driver.sessionId], [driver.sessionId], []]);
+  });
+
+  it('keeps driven and parked office karts apart and allows reversing out', async () => {
+    const { room, clients: [one, two] } = await createRoomWithPlayers(['Driver', 'Second']);
+    for (const [client, tile] of [[one, 18], [two, 19]] as const) {
+      placeAt(room, client.sessionId, tile, 8);
+      const kart = [...room.state.parked.values()].find((p) => p.x === (tile + 0.5) * TILE_SIZE && p.y === 8.5 * TILE_SIZE)!;
+      client.send(MessageType.TakeKart, kart.id);
+      await room.waitForMessage(MessageType.TakeKart);
+    }
+    const a = room.state.players.get(one.sessionId)!;
+    const b = room.state.players.get(two.sessionId)!;
+    one.send(MessageType.Input, { right: true });
+    await room.waitForMessage(MessageType.Input);
+    two.send(MessageType.Input, { left: true });
+    await room.waitForMessage(MessageType.Input);
+    await sleep(140);
+    expect(b.x - a.x).toBeCloseTo(26);
+    two.send(MessageType.ParkKart, b.kartId);
+    await room.waitForMessage(MessageType.ParkKart);
+    await sleep(120);
+    expect(19.5 * TILE_SIZE - a.x).toBeCloseTo(26);
+    const stopped = a.x;
+    one.send(MessageType.Input, { left: true });
+    await room.waitForMessage(MessageType.Input);
+    await sleep(100);
+    expect(a.x).toBeLessThan(stopped);
+  });
+
   describe('joining', () => {
     it('spawns a player with name, color, and a walkable position', async () => {
       const { room, clients } = await createRoomWithPlayers(['Alice']);
@@ -101,6 +159,23 @@ describe('WorldRoom', () => {
   });
 
   describe('movement', () => {
+    it('syncs the Grand Prix badge and parks the office avatar until exit', async () => {
+      const { room, clients: [driver, observer] } = await createRoomWithPlayers(['Ada', 'Bert']);
+      const player = room.state.players.get(driver.sessionId)!;
+      driver.send(MessageType.KartPresence, true);
+      await room.waitForMessage(MessageType.KartPresence);
+      const parked = { x: player.x, y: player.y };
+      driver.send(MessageType.Input, { ...idle, right: true });
+      await sleep(140);
+      expect(player).toMatchObject({ ...parked, inGrandPrix: true });
+      expect(observer.state.players.get(driver.sessionId)?.inGrandPrix).toBe(true);
+      driver.send(MessageType.KartPresence, false);
+      await room.waitForMessage(MessageType.KartPresence);
+      expect(player).toMatchObject({ ...parked, inGrandPrix: false });
+      driver.send(MessageType.Input, { ...idle, right: true });
+      await sleep(140);
+      expect(player.x).toBeGreaterThan(parked.x);
+    });
     it('moves a player right on input, server-side', async () => {
       const { room, clients } = await createRoomWithPlayers(['Alice']);
       const player = room.state.players.get(clients[0].sessionId);

@@ -8,8 +8,7 @@ vi.mock('phaser', () => ({ default: {} }));
 import {
   createAvatarTextures,
   createWorldTexture,
-  TEXTURE_AVATAR_BODY_0,
-  TEXTURE_AVATAR_BODY_1,
+  avatarBodyFrames,
   TEXTURE_AVATAR_HEAD,
   TEXTURE_AVATAR_SHADOW,
   TEXTURE_WORLD,
@@ -86,20 +85,23 @@ describe('createWorldTexture', () => {
 });
 
 describe('createAvatarTextures', () => {
-  it('generates the four avatar part textures', () => {
+  it('bakes both walk frames per outfit and reuses the shared head and shadow', () => {
     createAvatarTextures(asScene(scene));
+    const orange = avatarBodyFrames(asScene(scene), '#d19a66');
+    const blue = avatarBodyFrames(asScene(scene), '#61afef');
+    expect(orange[0]).not.toBe(blue[0]);
     expect([...scene.registered.keys()].sort()).toEqual(
       [
-        TEXTURE_AVATAR_BODY_0,
-        TEXTURE_AVATAR_BODY_1,
+        ...orange,
+        ...blue,
         TEXTURE_AVATAR_HEAD,
         TEXTURE_AVATAR_SHADOW,
       ].sort(),
     );
     // Both body frames share dimensions so animation can swap them freely.
-    expect(scene.registered.get(TEXTURE_AVATAR_BODY_0)).toEqual(
-      scene.registered.get(TEXTURE_AVATAR_BODY_1),
-    );
+    expect(scene.registered.get(orange[0])).toEqual(scene.registered.get(orange[1]));
+    expect(avatarBodyFrames(asScene(scene), '#d19a66')).toEqual(orange);
+    expect(scene.graphics).toHaveLength(6);
     // Every scratch graphics object is destroyed.
     expect(scene.graphics.every((g) => g.destroyed)).toBe(true);
   });

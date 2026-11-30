@@ -26,6 +26,12 @@ describe('directionFor', () => {
 });
 
 describe('stepPlayer', () => {
+  it('drives faster in office karts while respecting a one-tile wall during a long frame', () => {
+    const right = { ...IDLE_INPUT, right: true };
+    expect(stepPlayer(map, openPos, right, 50, true).x).toBeGreaterThan(stepPlayer(map, openPos, right, 50).x);
+    const northOfDivider = { x: 20.5 * TILE_SIZE, y: 6 * TILE_SIZE - PLAYER_HITBOX / 2 - 1 };
+    expect(stepPlayer(map, northOfDivider, { ...IDLE_INPUT, down: true }, 250, true)).toEqual(northOfDivider);
+  });
   it('does not move when idle', () => {
     expect(stepPlayer(map, openPos, IDLE_INPUT, 50)).toEqual(openPos);
   });

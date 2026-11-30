@@ -4,11 +4,13 @@ import {
   KART_LEADERBOARD_RATE_MAX,
   KART_LEADERBOARD_RATE_WINDOW_MS,
   KartMessageType,
+  MessageType,
   MAX_CLIENTS,
   TICK_RATE,
   checkRateLimit,
   courses,
   validateDisplayName,
+  type KartOfficeEvent,
   type KartSnapshot,
   type RateLimitState,
 } from '@pixelhub/shared';
@@ -18,6 +20,10 @@ import {
   kartRacesStartedTotal,
 } from '../metrics';
 import { KartRace } from './KartRace';
+import { registerKartHorns } from './kartHorns';
+import { officeOutfits } from './officeOutfits';
+import { driverPass, gameKartFleet } from './kartFleet';
+import { syncParkedKarts } from './schema/ParkedKartState';
 import { removeKartLobbyRoom, updateKartLobbyRoom } from './kartLobbyStatus';
 import { getDefaultKartScoreStore, type KartScoreStore } from './kartScores';
 import { KartDriverState, KartStandingState, KartState } from './schema/KartState';
@@ -25,14 +31,18 @@ import { KartDriverState, KartStandingState, KartState } from './schema/KartStat
 interface KartJoinOptions {
   readonly course?: string;
   readonly name?: unknown;
-  readonly scoreStore?: KartScoreStore;
+  readonly joinGrid?: unknown;
+  readonly kartPass?: unknown;
 }
+
+const ANNOUNCEMENT_COOLDOWN_MS = 10_000;
 
 export class KartRoom extends Room<KartState> {
   maxClients = MAX_CLIENTS;
   private race!: KartRace;
   private scoreStore!: KartScoreStore;
   private leaderboardLimits = new Map<string, RateLimitState>();
+  private lastStartAnnouncement = -Infinity;
 
   onCreate(options: KartJoinOptions): void {
     const course = courses.find((candidate) => candidate.id === options?.course);
@@ -40,9 +50,10 @@ export class KartRoom extends Room<KartState> {
       throw new ServerError(400, 'Unknown race track.');
     }
 
-    this.scoreStore = options.scoreStore ?? getDefaultKartScoreStore();
+    this.scoreStore = getDefaultKartScoreStore();
     this.setState(new KartState());
-    this.race = new KartRace(course);
+    this.race = new KartRace(course, gameKartFleet);
+    registerKartHorns(this, (id) => this.state.drivers.get(id));
 
     this.onMessage(KartMessageType.Input, (client, payload: unknown) => {
       this.race.input(client.sessionId, payload);
@@ -52,10 +63,23 @@ export class KartRoom extends Room<KartState> {
         this.syncState(this.race.snapshot());
       }
     });
+    this.onMessage(KartMessageType.Dismount, (client) => {
+      if (this.race.dismount(client.sessionId)) this.syncState(this.race.snapshot());
+    });
+    this.onMessage(KartMessageType.Enroll, (client) => {
+      this.race.enroll(client.sessionId);
+      this.syncState(this.race.snapshot());
+    });
     this.onMessage(KartMessageType.Start, (client) => {
       if (this.race.start(client.sessionId)) {
         kartRacesStartedTotal.inc();
         this.syncState(this.race.snapshot());
+        const now = Date.now();
+        // A canceled countdown's existing invitation still joins the same grid.
+        if (now - this.lastStartAnnouncement >= ANNOUNCEMENT_COOLDOWN_MS) {
+          this.lastStartAnnouncement = now;
+          this.announce({ kind: 'start', course: course.id, roomId: this.roomId });
+        }
       }
     });
     this.onMessage(KartMessageType.Leaderboard, (client) => {
@@ -77,12 +101,20 @@ export class KartRoom extends Room<KartState> {
         kartRacesCompletedTotal.inc();
         if (finishes.length > 0) {
           const now = new Date();
+          const previousRecord = this.scoreStore.getBoards(course.id, now).all[0];
           const updatedBoards = this.scoreStore.recordScores(
             course.id,
             finishes.map(({ name, seconds }) => ({ name, seconds, finishedAt: +now })),
             now,
           );
           this.broadcast(KartMessageType.Leaderboard, updatedBoards);
+          const record = updatedBoards.all[0];
+          if (record && (!previousRecord || record.seconds < previousRecord.seconds)) {
+            this.announce({
+              kind: 'record', course: course.id, roomId: this.roomId,
+              name: record.name, seconds: record.seconds,
+            });
+          }
         }
       }
       this.syncState(this.race.snapshot());
@@ -90,6 +122,9 @@ export class KartRoom extends Room<KartState> {
   }
 
   onAuth(_client: Client, options: KartJoinOptions): string {
+    if (options?.course && options.course !== this.race.course.id) {
+      throw new ServerError(400, 'This invitation belongs to another circuit.');
+    }
     const result = validateDisplayName(options?.name);
     if (!result.ok) {
       throw new ServerError(400, result.error);
@@ -97,11 +132,12 @@ export class KartRoom extends Room<KartState> {
     return result.value;
   }
 
-  onJoin(client: Client, _options?: KartJoinOptions, name?: string): void {
+  onJoin(client: Client, options?: KartJoinOptions, name?: string): void {
     if (!name) {
       throw new ServerError(500, 'Missing driver.');
     }
-    this.race.join(client.sessionId, name);
+    const pass = driverPass(options?.kartPass, client.sessionId);
+    this.race.join(client.sessionId, name, options?.joinGrid === true, pass, officeOutfits.get(pass)?.color);
     this.leaderboardLimits.set(client.sessionId, EMPTY_RATE_LIMIT);
     kartPlayersConnected.inc();
     this.syncState(this.race.snapshot());
@@ -116,7 +152,12 @@ export class KartRoom extends Room<KartState> {
   }
 
   onDispose(): void {
+    this.race?.dispose();
     removeKartLobbyRoom(this.roomId);
+  }
+
+  private announce(event: KartOfficeEvent): void {
+    this.presence.publish(MessageType.KartEvent, event);
   }
 
   private syncState(snapshot: KartSnapshot): void {
@@ -127,7 +168,8 @@ export class KartRoom extends Room<KartState> {
       phase: snapshot.phase,
     });
     this.state.phase = snapshot.phase;
-    this.state.host = snapshot.host;
+    this.state.heatSize = snapshot.heatSize;
+    syncParkedKarts(this.state.parked, snapshot.parked);
     this.state.countdown = snapshot.countdown;
     this.state.elapsed = snapshot.elapsed;
     this.state.canStart = snapshot.canStart;
@@ -140,6 +182,7 @@ export class KartRoom extends Room<KartState> {
         entry = new KartDriverState();
         entry.id = driver.id;
         entry.name = driver.name;
+        entry.color = driver.color;
         this.state.drivers.set(driver.id, entry);
       }
       entry.x = driver.x;
@@ -150,6 +193,9 @@ export class KartRoom extends Room<KartState> {
       entry.lap = driver.lap;
       entry.gate = driver.gate;
       entry.mounted = driver.mounted;
+      entry.kartId = driver.kartId;
+      entry.drafting = driver.drafting;
+      entry.queued = driver.queued;
       entry.finished = driver.finished;
       entry.finishSeconds = driver.finishSeconds;
     }
@@ -172,7 +218,10 @@ export class KartRoom extends Room<KartState> {
         const entry = new KartStandingState();
         entry.id = standing.id;
         entry.name = standing.name;
+        entry.color = standing.color;
         entry.seconds = standing.seconds;
+        entry.x = standing.x;
+        entry.y = standing.y;
         this.state.podium.push(entry);
       }
     }

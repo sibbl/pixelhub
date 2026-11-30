@@ -1,35 +1,161 @@
-@import '../ui/joystick.css';
+body.embedded { overflow: hidden; }
+body.embedded #game > canvas,
+body.embedded .office-kart-actions { visibility: hidden; }
+body.embedded .race-invite { display: none; }
 
-*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#233047,#10151f 58%);color:#f3f4ed;font-family:ui-monospace,Menlo,Consolas,monospace;min-height:100vh}main{width:min(960px,calc(100% - 40px));margin:auto;padding:19px 0 22px}header,.heading,.controls{display:flex;align-items:center;justify-content:space-between;gap:14px}header{padding-bottom:13px;border-bottom:1px solid #354050}.brand{color:#fff;text-decoration:none;font-weight:950;letter-spacing:.09em}.brand span,.eyebrow,em{color:#dfff78}.prototype,.footer{color:#a0aeba;letter-spacing:.14em;font-size:10px}.heading{margin:14px 0 12px}.heading h1{font-size:clamp(34px,6.5vw,62px);font-family:system-ui,sans-serif;font-weight:950;line-height:.87;letter-spacing:-.07em;margin:0}.heading em{font-style:normal}.heading p{font-size:12px;color:#b7c3cd;margin:8px 0 0}.heading .eyebrow{color:#dfff78;font-size:9px;letter-spacing:.23em;font-weight:800;margin:0 0 8px}button{cursor:pointer;border:1px solid #586579;border-radius:5px;background:#202a39;color:#f4f7ed;font:700 12px ui-monospace,monospace;padding:9px 12px}button:focus-visible,canvas:focus-visible,a:focus-visible{outline:2px solid #f7a951;outline-offset:2px}.cabinet{border:1px solid #465363;border-radius:9px;overflow:hidden;background:#161f2b;box-shadow:0 20px 45px #070d1590}.cabinet canvas{display:block;width:100%;height:auto;image-rendering:pixelated}.controls{padding:8px 10px 8px 14px;color:#aebcc7;font-size:11px}.controls kbd{color:#dce4ed;margin:0 2px;border:1px solid #596170;background:#313e4e;border-radius:3px;padding:2px 4px}.controls button{background:#dfff78;color:#182119;border-color:#dfff78;min-width:166px}.controls button span{margin-left:10px}.footer{margin:11px 0 0;display:flex;align-items:center;gap:8px}.footer i{width:3px;height:3px;background:#dfff78}.kart-touch{display:none}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:530px){main{width:calc(100% - 18px)}.controls span{display:none}.controls button{min-width:0}.heading button{font-size:10px;padding:8px}}
-
-.courses{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:min(100%,962px);gap:6px;margin:0 auto 8px}
-.courses button{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:5px;text-align:left;color:#dce4e8;padding:8px}
-.courses button[aria-pressed=true]{border-color:var(--course-accent);color:var(--course-accent);background:#243137}
-.courses small{font-size:8px;color:#aebcc7;white-space:nowrap}
-.cabinet{width:min(100%,962px);margin:auto}.controls button:disabled{cursor:default;opacity:.42}
-@media(min-width:690px){.cabinet,.courses,.footer{width:642px;margin-left:auto;margin-right:auto}}
-@media(min-width:1325px){main{width:min(1282px,calc(100% - 40px))}.cabinet,.courses,.footer{width:1282px}}
-@media(max-width:530px){.courses button{font-size:10px;min-height:34px}.courses small{display:none}}
-@media(min-width:690px) and (max-width:1324px){main{width:642px}}
-
-.scoreboard{border:1px solid #465363;border-radius:8px;margin:13px 0 0;padding:12px 14px;background:#18222f}
-.results-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.results-heading h2{font-size:17px;margin:0;color:var(--course-accent)}
-.results-heading small{font-size:8px;color:#b2c0cb;letter-spacing:.07em}.periods{display:flex;gap:5px;margin:8px 0}
-.periods button{font-size:10px;padding:5px 8px}.periods [aria-pressed=true]{border-color:var(--course-accent);color:var(--course-accent)}
-#board-empty{font-size:11px;color:#b6c4cf;margin:7px 0 0}#scores{margin:0;padding-left:23px;color:#c0ccd7}
-#scores li{font-size:11px;padding:5px 4px 5px 0;border-bottom:1px solid #344353}#scores li:last-child{border:none}
-.score-row{display:flex;justify-content:space-between;gap:10px}.score-time{color:#f5f8e5;font-weight:900;font-variant-numeric:tabular-nums}
-@media(pointer:coarse) {
- .controls > div {display:none}
- .controls {justify-content:flex-end}
- .kart-touch {display:flex;align-items:center;gap:14px;margin:10px auto 0;padding-inline: max(12px, env(safe-area-inset-left));max-width:642px}
- .kart-touch .joystick {flex:none;--accent:#dfff78;--accent-hover:#a0bd4d}
- .kart-touch p {margin:0;font-size:11px;color:#b5c4ce}
+#kart-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
 }
+#kart-overlay[hidden], #kart-overlay [hidden] { display: none; }
+#track {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  touch-action: none;
+  outline: 0;
+}
+#kart-overlay :focus-visible:not(canvas) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.online{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 auto 8px;padding:6px 8px;border:1px solid #465363;border-radius:5px;background:#18222f;color:#d5deea}
-.online label{color:#dfff78;font-size:10px;text-transform:uppercase}.online input{min-width:80px;width:125px;background:#101722;color:#f6f4e8;border:1px solid #556175;border-radius:4px;padding:6px;font:11px ui-monospace,monospace}
-.online button{padding:6px 8px;font-size:10px}.online span{font-size:10px;color:#b5c4ce;margin-left:auto}
-.score-name{flex:1}.online:focus-within{border-color:#768b8e}
-body.embedded header{display:none}
-body.embedded main{padding-top:10px}
+.kart-tools {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  z-index: 2;
+}
+#kart-menu { position: relative; }
+#kart-menu summary { list-style: none; font: 700 23px/1 system-ui, sans-serif; }
+#kart-menu summary::-webkit-details-marker { display: none; }
+.kart-menu-items, .kart-notice, .kart-race-hud, .kart-panel, #race-countdown {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+.kart-menu-items {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: max-content;
+  min-width: 165px;
+  padding: 6px;
+  display: grid;
+}
+.kart-menu-items strong { padding: 6px 10px; color: var(--muted); font-size: .8rem; }
+.kart-menu-items button {
+  padding: 9px 10px;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kart-menu-items button:hover, .kart-menu-items button:focus-visible { background: var(--panel-2); }
+
+.kart-interact {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+}
+.kart-notice, #race-countdown {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 12px 16px;
+}
+.kart-notice { width: max-content; max-width: calc(100% - 32px); }
+#online-connect { margin-top: 10px; }
+.kart-race-hud {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  pointer-events: none;
+  font: 600 .85rem ui-monospace, monospace;
+}
+#race-time { color: var(--teal); font-variant-numeric: tabular-nums; }
+#race-countdown { font: 700 3rem/1 ui-monospace, monospace; color: var(--accent); pointer-events: none; }
+#kart-results { pointer-events: none; }
+#podium { margin-top: 6px; padding-left: 20px; font-variant-numeric: tabular-nums; }
+
+.kart-panel {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(360px, calc(100vw - 28px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 22px;
+  font: inherit;
+}
+.kart-panel::backdrop { background: rgba(23, 19, 29, .68); }
+.kart-panel h2 { margin-bottom: 12px; font-size: 1.15rem; }
+.kart-panel-actions, #periods {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kart-panel button, .kart-notice button, .race-invite, #board-source {
+  padding: 8px 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kart-panel button:hover, .kart-notice button:hover, .race-invite:hover { border-color: var(--accent); }
+.kart-panel button[aria-pressed="true"] { color: var(--teal); border-color: var(--teal); }
+#kart-overlay #start-heat, #online-connect { color: #241a10; background: var(--accent); font-weight: 700; }
+#start-heat kbd { color: inherit; background: transparent; border-color: #241a1055; }
+#grid-drivers { display: grid; gap: 5px; margin-bottom: 16px; padding-left: 20px; overflow-wrap: anywhere; }
+#board-course, #board-empty { font-size: .83rem; color: var(--muted); }
+#board-source { margin-top: 10px; }
+#courses, #periods { margin-block: 12px; }
+#track-picker { width: min(620px, calc(100% - 20px)); padding: clamp(12px, 3vw, 22px); }
+#courses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(4px, 1vw, 10px); }
+#courses button { position: relative; padding: 4px 4px 8px; line-height: 1.25; overflow-wrap: anywhere; }
+#courses canvas { width: 100%; height: auto; border-radius: 4px; margin-bottom: 6px; }
+#courses [aria-current="location"] { border-color: var(--teal); }
+#courses [aria-current="location"]::after {
+  content: '✓'; position: absolute; top: 6px; right: 6px; padding: 1px 4px;
+  border-radius: 4px; background: var(--panel); color: var(--teal);
+}
+.kart-interact kbd { color: inherit; }
+#periods button { flex: 1; padding-inline: 6px; }
+#scores { padding-left: 22px; }
+#scores li { padding: 5px 0; border-bottom: 1px solid var(--border); }
+.score-row { display: flex; justify-content: space-between; gap: 8px; }
+.score-time { font-variant-numeric: tabular-nums; }
+#kart-board [data-close-panel] { margin-top: 12px; }
+.race-invite { display: block; margin-top: 4px; color: var(--accent); }
+
+@media (max-width: 700px), (max-height: 480px) and (orientation: landscape) {
+  /* The office chat button occupies the rightmost position in the map tools. */
+  .kart-tools { right: calc(max(14px, env(safe-area-inset-right)) + 52px); }
+}
+@media (max-width: 380px) {
+  .kart-race-hud { flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 10px; }
+}
+@media (pointer: coarse) {
+  .kart-panel button, .kart-menu-items button, .kart-notice button { min-height: 44px; }
+  #start-heat kbd, #race kbd, #track-picker kbd { display: none; }
+}

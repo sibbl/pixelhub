@@ -13,33 +13,87 @@
   </head>
   <body>
     <div id="app">
-      <div id="game"></div>
+      <div id="game" tabindex="-1">
+        <div id="world-connection" class="kart-notice" role="status" hidden></div>
+        <div class="office-kart-actions">
+          <button id="office-kart" class="map-action" type="button" title="Drive or park a kart (X)" hidden>Drive kart</button>
+          <button id="office-honk" class="map-action" type="button" title="Honk (H)" aria-keyshortcuts="H" hidden>Honk</button>
+        </div>
+        <section id="kart-overlay" aria-labelledby="kart-title" hidden>
+          <canvas id="track" width="640" height="400" tabindex="0" aria-label="Racetrack"></canvas>
+          <button id="race" class="map-action kart-interact" type="button" aria-keyshortcuts="X" hidden><kbd aria-hidden="true">X</kbd> <span>Get in kart</span></button>
+          <div class="kart-tools">
+            <button id="track-honk" class="map-tool" type="button" title="Honk (H)" aria-label="Honk" aria-keyshortcuts="H" hidden>📣</button>
+            <details id="kart-menu">
+              <summary class="map-tool" aria-label="Track options" title="Track options">⋯</summary>
+              <div class="kart-menu-items">
+                <strong id="kart-title">Grand Prix</strong>
+                <button id="mute" type="button" aria-pressed="false">Mute sound</button>
+                <button id="watch-heat" type="button" hidden>Watch race</button>
+                <button id="dismount" type="button" hidden>Leave kart</button>
+                <button id="kart-close" type="button">Return to office</button>
+              </div>
+            </details>
+          </div>
+          <div class="kart-notice" id="kart-connection">
+            <p id="status" role="status"></p>
+            <button id="online-connect" type="button" hidden>Reconnect</button>
+          </div>
+          <div class="kart-race-hud" id="race-hud" hidden>
+            <span id="race-lap"></span><span id="race-time"></span>
+          </div>
+          <div id="race-countdown" role="status" aria-label="Race countdown" hidden></div>
+          <section id="kart-results" class="kart-notice" aria-label="Race results" hidden>
+            <strong>Race results</strong>
+            <ol id="podium"></ol>
+          </section>
+          <dialog id="grid-lobby" class="kart-panel" aria-labelledby="grid-heading">
+            <h2 id="grid-heading">Starting grid</h2>
+            <ul id="grid-drivers" aria-label="Drivers" aria-live="polite"></ul>
+            <div class="kart-panel-actions">
+              <button id="start-heat" type="button" aria-keyshortcuts="Enter">Start race <kbd>Enter</kbd></button>
+              <button id="leave-grid" type="button">Leave grid</button>
+            </div>
+          </dialog>
+          <dialog id="kart-board" class="kart-panel" aria-labelledby="board-heading">
+            <h2 id="board-heading">High Scores</h2>
+            <p id="board-course"></p>
+            <select id="board-source" aria-label="Leaderboard source">
+              <option value="server">All drivers</option>
+              <option value="browser">This browser</option>
+            </select>
+            <div id="periods" role="group" aria-label="Leaderboard period">
+              <button type="button" data-period="week" aria-pressed="true">Week</button>
+              <button type="button" data-period="month" aria-pressed="false">Month</button>
+              <button type="button" data-period="year" aria-pressed="false">Year</button>
+              <button type="button" data-period="all" aria-pressed="false">All time</button>
+            </div>
+            <p id="board-empty">No times yet.</p>
+            <ol id="scores" aria-label="Fastest times"></ol>
+            <button type="button" data-close-panel>Close</button>
+          </dialog>
+          <dialog id="track-picker" class="kart-panel" aria-labelledby="tracks-heading">
+            <h2 id="tracks-heading">Switch track</h2>
+            <div id="courses" role="group" aria-label="Circuits"></div>
+            <button type="button" data-close-panel>Close <kbd aria-hidden="true">Esc</kbd></button>
+          </dialog>
+        </section>
+      </div>
       <div id="touch-joystick" class="joystick hidden" aria-hidden="true">
         <div class="joystick__base">
           <div class="joystick__knob"></div>
         </div>
       </div>
-      <div id="arcade-prompt" class="arcade-prompt hidden" role="status">
-        <span>🏁 Grand Prix Arcade</span>
-        <button id="arcade-prompt-play" type="button">Play <kbd>E</kbd></button>
-      </div>
-      <div id="kart-overlay" class="kart-overlay hidden" role="dialog" aria-modal="true" aria-label="PixelHub Grand Prix">
-        <div class="kart-overlay__bar">
-          <span class="kart-overlay__title">🏁 PIXELHUB GRAND PRIX</span>
-          <button id="kart-close" type="button" class="kart-overlay__close">← Back to Office</button>
-        </div>
-        <iframe id="kart-frame" class="kart-overlay__frame" title="PixelHub Grand Prix" src="about:blank"></iframe>
-      </div>
-      <button id="chat-toggle" class="chat-toggle" type="button" aria-label="Toggle chat">💬</button>
+      <button id="chat-toggle" class="chat-toggle map-tool" type="button" aria-label="Toggle chat" aria-controls="chat" aria-expanded="false">💬</button>
       <div id="chat-backdrop" class="chat-backdrop hidden"></div>
       <aside id="chat" class="chat hidden">
         <div class="chat__brand">pixelhub</div>
-        <button id="arcade-launch" class="chat__arcade" type="button">
+        <div class="chat__arcade">
           <span class="chat__arcade-title">🏁 Grand Prix</span>
-          <small id="arcade-live-status" class="chat__arcade-status">Open track · Join multiplayer</small>
-        </button>
+          <small id="arcade-live-status" class="chat__arcade-status">Open track · Race or watch</small>
+        </div>
         <div class="chat__nearby">
-          <h2>In range</h2>
+          <h2>In range<span class="office-chat-context"> in the office</span></h2>
           <ul id="nearby-list"></ul>
         </div>
         <section id="voice" class="voice hidden">
@@ -73,7 +127,6 @@
         <button type="submit">Enter the world</button>
         <p class="join__hint join__hint--keyboard">Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys</p>
         <p class="join__hint join__hint--touch">Use the on-screen joystick to move</p>
-        <a id="join-kart" class="join__hint" href="/kart.html" style="display:block;color:#dfff78">🏁 Try Harbor Loop · Grand Prix kart racing</a>
         <p id="join-error" class="join__error" role="alert"></p>
       </form>
     </div>

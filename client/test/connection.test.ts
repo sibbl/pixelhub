@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { joinOrCreate, clientEndpoints } = vi.hoisted(() => ({
-  joinOrCreate: vi.fn(),
+const { joinOrCreate, joinById, reconnect, clientEndpoints } = vi.hoisted(() => ({
+  joinOrCreate: vi.fn(), joinById: vi.fn(), reconnect: vi.fn(),
   clientEndpoints: [] as string[],
 }));
 
@@ -11,13 +11,15 @@ vi.mock('colyseus.js', () => ({
       clientEndpoints.push(endpoint);
     }
     joinOrCreate = joinOrCreate;
+    joinById = joinById;
+    reconnect = reconnect;
   },
 }));
 
 import { buildEndpoint, joinWorld } from '../src/net/connection';
 
 beforeEach(() => {
-  joinOrCreate.mockReset();
+  vi.resetAllMocks();
   clientEndpoints.length = 0;
 });
 
@@ -53,12 +55,36 @@ describe('joinWorld', () => {
     const room = await joinWorld('Ada');
 
     expect(clientEndpoints).toEqual([`ws://${window.location.host}/colyseus`]);
-    expect(joinOrCreate).toHaveBeenCalledWith('world', { name: 'Ada' });
+    expect(joinOrCreate).toHaveBeenCalledWith('world', { name: 'Ada', kartPass: expect.stringMatching(/^[a-f0-9]{32}$/) });
     expect(room).toBe(fakeRoom);
   });
 
   it('propagates join failures to the caller', async () => {
     joinOrCreate.mockRejectedValue(new Error('room full'));
     await expect(joinWorld('Ada')).rejects.toThrow('room full');
+  });
+});
+
+describe('world recovery', () => {
+  const seat = { roomId: 'office', reconnectionToken: 'office:token' };
+  it('resumes the same seat first', async () => {
+    reconnect.mockResolvedValue('original');
+    expect(await joinWorld('Ada', seat)).toBe('original');
+    expect(reconnect).toHaveBeenCalledWith(seat.reconnectionToken);
+    expect(joinById).not.toHaveBeenCalled();
+  });
+  it('rejoins the office after expiry and finds a fresh world after a restart', async () => {
+    reconnect.mockRejectedValue({ code: 4214 });
+    joinById.mockRejectedValue({ code: 4212 });
+    joinOrCreate.mockResolvedValue('new');
+    expect(await joinWorld('Ada', seat, '#d19a66')).toBe('new');
+    expect(joinById).toHaveBeenCalledWith('office', expect.objectContaining({ color: '#d19a66' }));
+    expect(joinOrCreate).toHaveBeenCalledWith('world', expect.objectContaining({ name: 'Ada', color: '#d19a66' }));
+  });
+  it('propagates an expired login before attempting another join', async () => {
+    reconnect.mockRejectedValue({ code: 401 });
+    await expect(joinWorld('Ada', seat)).rejects.toEqual({ code: 401 });
+    expect(joinById).not.toHaveBeenCalled();
+    expect(joinOrCreate).not.toHaveBeenCalled();
   });
 });

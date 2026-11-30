@@ -46,6 +46,7 @@ export class VoiceManager {
   private readonly sink: HTMLElement;
   private credentials: AudioTokenPayload | null = null;
   private room: Room | null = null;
+  private generation = 0;
   private currentStatus: VoiceStatus = 'off';
   private lastPeers: readonly AudioPeer[] = [];
 
@@ -74,6 +75,7 @@ export class VoiceManager {
       await this.enable();
       return;
     }
+    const generation = this.generation;
     this.setStatus('connecting');
     try {
       if (!this.room) {
@@ -81,12 +83,12 @@ export class VoiceManager {
         await this.room.connect(this.credentials.url, this.credentials.token, {
           autoSubscribe: false,
         });
+        if (this.generation !== generation) return;
         this.applyProximity(this.lastPeers);
       }
       this.setStatus('muted');
     } catch {
-      await this.disconnect();
-      this.setStatus('off');
+      if (this.generation === generation) await this.disconnect();
     }
   }
 
@@ -174,6 +176,7 @@ export class VoiceManager {
 
   /** Tears voice down (world disconnect); safe to call repeatedly. */
   async disconnect(): Promise<void> {
+    ++this.generation;
     const room = this.room;
     this.room = null;
     this.setStatus('off');
@@ -187,21 +190,25 @@ export class VoiceManager {
     if (!credentials) {
       return;
     }
+    const generation = this.generation;
     this.setStatus('connecting');
     try {
       if (!this.room) {
         this.room = this.createRoom();
         await this.room.connect(credentials.url, credentials.token, { autoSubscribe: false });
+        if (this.generation !== generation) return;
         this.applyProximity(this.lastPeers);
       }
       await this.setMicEnabled(true);
     } catch (error: unknown) {
+      if (this.generation !== generation) return;
       if (isPermissionDenied(error)) {
         // Stay connected listen-only: the player still hears nearby peers.
         this.setStatus('error', PERMISSION_DENIED_MESSAGE);
         return;
       }
       await this.disconnect();
+      if (this.generation !== generation + 1 || this.room) return;
       this.setStatus('error', 'Could not connect to voice. Try again in a moment.');
     }
   }
@@ -213,9 +220,11 @@ export class VoiceManager {
     }
     try {
       await room.localParticipant.setMicrophoneEnabled(enabled);
+      if (this.room !== room) return;
       this.setStatus(enabled ? 'live' : 'muted');
       this.callbacks.onPeersChanged();
     } catch (error: unknown) {
+      if (this.room !== room) return;
       if (isPermissionDenied(error)) {
         this.setStatus('error', PERMISSION_DENIED_MESSAGE);
         return;
@@ -261,8 +270,9 @@ export class VoiceManager {
           document.addEventListener('keydown', resume, { once: true });
         }
       })
-      .on(RoomEvent.Reconnecting, () => this.setStatus('reconnecting'))
+      .on(RoomEvent.Reconnecting, () => { if (this.room === room) this.setStatus('reconnecting'); })
       .on(RoomEvent.Reconnected, () => {
+        if (this.room !== room) return;
         this.setStatus(room.localParticipant.isMicrophoneEnabled ? 'live' : 'muted');
         this.applyProximity(this.lastPeers);
       })

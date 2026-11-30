@@ -10,7 +10,7 @@ services:
       NODE_ENV: production
       PORT: '2567'
     ports:
-      - '2567:2567'
+      - '127.0.0.1:2567:2567'
 
   client:
     build:
@@ -20,4 +20,4 @@ services:
     depends_on:
       - server
     ports:
-      - '8080:80'
+      - '127.0.0.1:8080:80'

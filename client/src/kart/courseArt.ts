@@ -1,4 +1,7 @@
-import { isRoad, isWater, segmentDistanceSquared, type Course, type CourseId } from '@pixelhub/shared';
+import {
+  STATION_WALKWAY_HALF_WIDTH, TRACK_HEIGHT, gateRoadSpan, gridPositions, isRoad, isWater,
+  segmentDistanceSquared, stationPosition, type Course, type CourseId,
+} from '@pixelhub/shared';
 import { box, label } from './canvasDraw';
 import { paintEmberKeep, paintHarbor } from './emberHarborArt';
 
@@ -11,7 +14,6 @@ interface CourseTheme {
   readonly path: string;
   readonly shade: string;
   readonly stand: string;
-  readonly bannerY: number;
   readonly paintProp: (ctx: CanvasRenderingContext2D, x: number, y: number) => void;
   readonly paintBarrier: (ctx: CanvasRenderingContext2D, x: number, y: number) => void;
   readonly paintLandmark: (ctx: CanvasRenderingContext2D, course: Course) => void;
@@ -77,7 +79,6 @@ const themes: Readonly<Record<CourseId, CourseTheme>> = {
     path: '#baa687',
     shade: '#4e6152',
     stand: '#596f80',
-    bannerY: 246,
     paintProp: (ctx, x, y) => {
       box(ctx, x, y, 3, 1, '#407756');
       box(ctx, x + 2, y - 2, 1, 2, '#63a86d');
@@ -94,7 +95,6 @@ const themes: Readonly<Record<CourseId, CourseTheme>> = {
     path: '#adaa98',
     shade: '#574655',
     stand: '#604d65',
-    bannerY: 238,
     paintProp: (ctx, x, y) => {
       box(ctx, x - 3, y - 4, 9, 7, '#655368');
       box(ctx, x - 3, y - 5, 6, 2, '#8c6e76');
@@ -131,7 +131,6 @@ const themes: Readonly<Record<CourseId, CourseTheme>> = {
     path: '#f5d9a7',
     shade: '#a18359',
     stand: '#52839a',
-    bannerY: 246,
     paintProp: (ctx, x, y) => {
       box(ctx, x, y, 3, 1, '#c98f58');
       box(ctx, x + 2, y - 2, 1, 2, '#e0c286');
@@ -196,7 +195,22 @@ const themes: Readonly<Record<CourseId, CourseTheme>> = {
   },
 };
 
-export function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void {
+const artwork = new Map<Course, HTMLCanvasElement>();
+
+/** The picker and the race camera use the same static map. */
+export function courseMap(course: Course): HTMLCanvasElement {
+  const cached = artwork.get(course);
+  if (cached) return cached;
+  const map = document.createElement('canvas');
+  map.width = 640;
+  map.height = TRACK_HEIGHT;
+  map.setAttribute('aria-hidden', 'true');
+  paintCourse(map.getContext('2d')!, course);
+  artwork.set(course, map);
+  return map;
+}
+
+function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void {
   const courseTheme = themes[course.id];
   const accent = course.accent;
   ctx.imageSmoothingEnabled = false;
@@ -249,7 +263,7 @@ export function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void
   courseTheme.paintLandmark(ctx, course);
 
   const stand = course.stand;
-  const path = course.approach;
+  const path = [{ ...course.approach[0], y: TRACK_HEIGHT }, ...course.approach];
   for (let y = 0; y < 400; y += 2) {
     for (let x = 0; x < 640; x += 2) {
       let minDist = Infinity;
@@ -289,34 +303,49 @@ export function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void
   }
 
   const entrance = course.approach[0];
+  const scores = stationPosition(course, 'scores');
+  const tracks = stationPosition(course, 'tracks');
+  for (const [left, right] of [[scores.x - 7, entrance.x - 13], [entrance.x + 13, tracks.x + 7]]) {
+    const top = entrance.y - STATION_WALKWAY_HALF_WIDTH;
+    box(ctx, left, top, right - left, 2 * STATION_WALKWAY_HALF_WIDTH + 1, '#705946');
+    for (let x = left; x < right; x += 6) box(ctx, x, top + 1, Math.min(5, right - x), 14, '#ad9069');
+  }
+  for (const [spot, name] of [[scores, 'HIGH SCORES'], [tracks, 'TRACKS']] as const) {
+    box(ctx, spot.x - 11, spot.y - 6, 23, 12, '#293842');
+    box(ctx, spot.x - 10, spot.y + 5, 21, 2, accent);
+    paintBadge(ctx, name, spot.x, spot.y - 9, accent);
+  }
   box(ctx, entrance.x - 18, entrance.y - 9, 36, 5, '#192832');
   box(ctx, entrance.x - 17, entrance.y - 6, 4, 15, accent);
   box(ctx, entrance.x + 13, entrance.y - 6, 4, 15, accent);
-  paintBadge(ctx, 'ENTRY', entrance.x, entrance.y - 12, accent);
+  paintBadge(ctx, 'ENTRY ↓', entrance.x + 34, entrance.y + 9, accent);
 
   box(ctx, stand.x - 78, stand.y - 10, 156, 29, '#27303c');
   for (let row = 0; row < 3; row++) {
     box(ctx, stand.x - 74, stand.y - 7 + 8 * row, 148, 5, courseTheme.stand);
     box(ctx, stand.x - 74, stand.y - 8 + 8 * row, 148, 1, '#efe1ca');
   }
-  paintBadge(ctx, 'GRANDSTAND', stand.x, stand.y - 14, accent);
+  paintBadge(ctx, course.name.toUpperCase(), stand.x, stand.y - 14, accent);
 
   const finishGate = course.gates[course.gates.length - 1];
-  for (let y = -course.halfWidth + 2; y < course.halfWidth - 2; y += 5) {
+  const stripe = gateRoadSpan(course, course.gates.length - 1);
+  for (let y = stripe.min; y <= stripe.max; y += 5) {
     for (let col = 0; col < 2; col++) {
       box(
         ctx,
         finishGate.x - 5 + col * 5,
         finishGate.y + y,
         5,
-        Math.min(5, course.halfWidth - 2 - y),
-        (Math.floor((y + course.halfWidth - 2) / 5) + col) % 2 ? '#fcf3db' : '#273342',
+        Math.min(5, stripe.max - y + 1),
+        (Math.floor((y - stripe.min) / 5) + col) % 2 ? '#fcf3db' : '#273342',
       );
     }
   }
-  box(ctx, course.grid.x - 9, course.grid.y + 11, 18, 2, accent);
-  box(ctx, course.grid.x - 10, course.grid.y - 11, 2, 24, accent);
-  paintBadge(ctx, 'GRID / START', finishGate.x, finishGate.y - course.halfWidth - 3, accent);
+  for (const lane of gridPositions(course)) {
+    box(ctx, lane.x - 9, lane.y - 6, 17, 1, '#e3e0bf');
+    box(ctx, lane.x + 8, lane.y - 6, 1, 12, accent);
+  }
+  paintBadge(ctx, 'GRID / START →', course.grid.x, course.grid.y - 40, accent);
 
   for (const boostPad of course.boosts) {
     ctx.save();
@@ -365,10 +394,4 @@ export function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void
   label(ctx, '3', podium.x + 18, podium.y + 8, '#182431', 8, 'center');
   paintBadge(ctx, 'PODIUM', podium.x, podium.y - 18, accent);
 
-  const bannerY = courseTheme.bannerY;
-  box(ctx, 243, bannerY - 22, 154, 48, '#182b35');
-  box(ctx, 247, bannerY - 18, 146, 40, '#253c44');
-  box(ctx, 247, bannerY + 20, 146, 2, accent);
-  label(ctx, course.theme, 320, bannerY - 4, '#bfccc7', 7, 'center');
-  label(ctx, course.name.toUpperCase(), 320, bannerY + 13, accent, 13, 'center');
 }

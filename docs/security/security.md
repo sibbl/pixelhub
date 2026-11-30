@@ -13,6 +13,10 @@ PixelHub is a self-hosted, user-facing realtime app. This document describes its
 | Voice | A leaked or replayed token doing more than it should |
 | Secrets | Credentials leaking through the client bundle or the repository |
 
+## Deployment access
+
+In the protected deployment, OAuth2 Proxy admits Google or GitHub accounts by verified email address. It checks the session before serving the client, forwarding matchmaking, or opening a room WebSocket. The public ingress routes every game path through the gateway. Login credentials stay with the gateway. Game sessions and scoreboards still use the chosen display name. Local development accepts guests. [Deployment setup](../deployment/setup.md#google-or-github-login)
+
 ## Server-Authoritative Movement
 
 Clients never report positions. They send only a directional intent, which the server sanitizes (`sanitizeInput` coerces any untrusted payload into four booleans) and integrates on its own tick with the shared `stepPlayer`, clamping to world bounds and resolving collision against the tile map. The worst a tampered client can do is send intent booleans, which the server validates against walls and bounds anyway. Because chat and voice audibility are computed from these server-owned positions, they cannot be spoofed by a client claiming a false location. See [ADR-002](../adr/002-server-authoritative-movement.md).
@@ -76,6 +80,6 @@ Do not open a public issue for a security vulnerability. Email `mateuseap@mateus
 | Item | Status |
 |------|--------|
 | Message content moderation / profanity filtering | Not implemented |
-| Per-account (not per-session) abuse controls | Not implemented; anonymous sessions only |
-| Persistent identity / authentication | Not implemented; players join with a display name only |
+| Per-account abuse controls | Rate limits apply per game session |
+| Persistent game identity | The gateway authenticates access. Profiles and scores use in-game display names |
 | Video / screen share | Intentionally out of scope for v1 (audio-only, see [ADR-004](../adr/004-audio-only-voice.md)) |

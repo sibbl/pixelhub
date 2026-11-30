@@ -29,3 +29,4 @@ jobs:
       - run: pnpm build      # shared builds first so typecheck and tests resolve @pixelhub/shared
       - run: pnpm typecheck
       - run: pnpm test
+      - run: node --test docker/auth.test.mjs

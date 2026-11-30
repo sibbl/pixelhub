@@ -1,8 +1,9 @@
 import { directionFor } from '../movement';
+import { stopAtContact } from '../collision';
 import type { MovementInput } from '../types';
 import {
+  TRACK_HEIGHT,
   drivingSurface,
-  isWalkway,
   nextRaceGate,
   surfacePace,
   type Course,
@@ -12,11 +13,14 @@ import {
 import { stepKartJump, type KartFlight } from './jumps';
 
 export const KART_WALK_SPEED = 112;
+// Adjacent starting lanes are twelve pixels apart.
+export const TRACK_KART_CLEARANCE = 11;
 export const KART_DRIVE_SPEED = 151;
 export const KART_BOOST_BONUS = 74;
+const DRAFT_SPEED_BONUS = 24;
 export const KART_BOOST_DURATION = 0.77;
 export const KART_LAPS = 2;
-export const KART_MAX_RACERS = 8;
+export const KART_FLEET_SIZE = 50;
 export const KART_COUNTDOWN_MS = 3000;
 export const KART_RACE_TIMEOUT_MS = 120_000;
 export const KART_FINISH_WINDOW_MS = 18_000;
@@ -52,6 +56,29 @@ export function inputsEqual(a: MovementInput, b: MovementInput): boolean {
 
 export const kartInputsEqual = inputsEqual;
 
+/** Calculate every tow from the same pre-tick positions, independent of update order. */
+export function draftingKartIds(
+  course: Course,
+  racers: readonly (Point & { id: string; input: MovementInput; flight: KartFlight | undefined })[],
+): ReadonlySet<string> {
+  const moving = racers
+    .filter((kart) => !kart.flight && drivingSurface(course, kart.x, kart.y) === 'asphalt')
+    .map((kart) => ({ ...kart, ...directionFor(kart.input) }));
+  const drafting = new Set<string>();
+  for (const kart of moving) {
+    const inWake = moving.some((lead) => {
+      if (lead.id === kart.id || kart.dx * lead.dx + kart.dy * lead.dy < 0.9) return false;
+      const x = lead.x - kart.x;
+      const y = lead.y - kart.y;
+      const ahead = x * lead.dx + y * lead.dy;
+      const sideways = Math.abs(x * lead.dy - y * lead.dx);
+      return ahead >= 8 && ahead <= 48 && sideways <= 9;
+    });
+    if (inWake) drafting.add(kart.id);
+  }
+  return drafting;
+}
+
 export function computeFinishSeconds(
   elapsedSeconds: number,
   dt: number,
@@ -67,19 +94,39 @@ export function isOnBoostPad(course: Course, x: number, y: number): boolean {
   );
 }
 
-/** Deterministic pedestrian step along a course's entrance-to-grid walkway. */
+interface TrackBody extends Point { readonly id: string; readonly kartId: number; readonly lift: number }
+
+/** The same ground traffic and reserved jump landings feed server movement and local prediction. */
+export function trackObstacles(
+  course: Course, mover: TrackBody, people: Iterable<TrackBody>,
+): Point[] {
+  const obstacles: Point[] = [];
+  for (const other of people) {
+    if (other.id === mover.id || (!other.kartId && !mover.kartId)) continue;
+    obstacles.push(other);
+    if (other.lift > 0) {
+      const ramp = course.ramps?.find((r) => other.x <= r.takeoff.x && other.x > r.landingX &&
+        Math.abs(other.y - r.takeoff.y) <= r.halfWidth);
+      if (ramp) obstacles.push({ x: ramp.landingX, y: other.y });
+    }
+  }
+  return obstacles;
+}
+
+/** Pedestrians share the circuit's dry terrain, obstacles, bridges and office exit. */
 export function stepKartWalk(
   course: Course,
   position: Point,
   input: MovementInput,
   dt: number,
+  obstacles: readonly Point[] = [],
 ): Point {
   const { dx, dy } = directionFor(input);
   if (dx === 0 && dy === 0) return position;
-  const candidateX = position.x + dx * dt * KART_WALK_SPEED;
-  const candidateY = position.y + dy * dt * KART_WALK_SPEED;
-  const x = isWalkway(course, candidateX, position.y) ? candidateX : position.x;
-  const y = isWalkway(course, x, candidateY) ? candidateY : position.y;
+  const candidateX = stopAtContact(position, 'x', position.x + dx * dt * KART_WALK_SPEED, obstacles, TRACK_KART_CLEARANCE);
+  const x = drivingSurface(course, candidateX, position.y) !== 'blocked' ? candidateX : position.x;
+  const candidateY = stopAtContact({ x, y: position.y }, 'y', Math.min(TRACK_HEIGHT, position.y + dy * dt * KART_WALK_SPEED), obstacles, TRACK_KART_CLEARANCE);
+  const y = drivingSurface(course, x, candidateY) !== 'blocked' ? candidateY : position.y;
   return { x, y };
 }
 
@@ -90,13 +137,16 @@ export function stepKartDrive(
   input: MovementInput,
   dt: number,
   advanceGates: boolean,
+  drafting = false,
+  obstacles: readonly Point[] = [],
 ): KartDriveStepResult {
   const { dx, dy } = directionFor(input);
   const decayedBoost = Math.max(0, current.boost - dt);
   const surface = drivingSurface(course, current.x, current.y);
   const speed =
     KART_DRIVE_SPEED * surfacePace[surface] +
-    (surface === 'asphalt' && decayedBoost > 0 ? KART_BOOST_BONUS : 0);
+    (surface === 'asphalt' && decayedBoost > 0 ? KART_BOOST_BONUS : 0) +
+    (surface === 'asphalt' && drafting ? DRAFT_SPEED_BONUS : 0);
 
   const jump = stepKartJump(
     course,
@@ -108,6 +158,16 @@ export function stepKartDrive(
     speed,
   );
   if (jump) {
+    // Only commit to the channel when the flight path and landing are clear.
+    // Other traffic yields the landing while a kart is airborne.
+    const landing = current.flight?.ramp.landingX ?? jump.flight?.ramp.landingX ?? jump.x;
+    const target = current.flight ? jump.x : landing;
+    if (Math.abs(stopAtContact({ x: current.x, y: jump.y }, 'x', target, obstacles, TRACK_KART_CLEARANCE) - target) > 0.000001) {
+      return {
+        state: { ...current, boost: decayedBoost }, surface, moved: false, blocked: true,
+        boostTriggered: false, launched: false, airborne: Boolean(current.flight), crossedLap: false, finishFraction: undefined,
+      };
+    }
     return {
       state: {
         ...current,
@@ -145,11 +205,11 @@ export function stepKartDrive(
 
   const angle = Math.atan2(dy, dx);
   const candidateX = current.x + dx * dt * speed;
-  const candidateY = current.y + dy * dt * speed;
-  const canMoveX = drivingSurface(course, candidateX, current.y) !== 'blocked';
-  const x = canMoveX ? candidateX : current.x;
-  const canMoveY = drivingSurface(course, x, candidateY) !== 'blocked';
-  const y = canMoveY ? candidateY : current.y;
+  const candidateY = Math.min(TRACK_HEIGHT, current.y + dy * dt * speed);
+  const contactX = stopAtContact(current, 'x', candidateX, obstacles, TRACK_KART_CLEARANCE);
+  const x = drivingSurface(course, contactX, current.y) !== 'blocked' ? contactX : current.x;
+  const contactY = stopAtContact({ x, y: current.y }, 'y', candidateY, obstacles, TRACK_KART_CLEARANCE);
+  const y = drivingSurface(course, x, contactY) !== 'blocked' ? contactY : current.y;
 
   const boostTriggered = isOnBoostPad(course, x, y) && !isOnBoostPad(course, current.x, current.y);
   const boost = boostTriggered ? KART_BOOST_DURATION : decayedBoost;
@@ -187,7 +247,7 @@ export function stepKartDrive(
     },
     surface,
     moved: x !== current.x || y !== current.y,
-    blocked: !canMoveX || !canMoveY,
+    blocked: x !== candidateX || y !== candidateY,
     boostTriggered,
     launched: false,
     airborne: false,

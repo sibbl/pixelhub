@@ -4,6 +4,16 @@ export type CourseId = 'harbor' | 'castle' | 'seaside';
 export const KART_COURSE_IDS: readonly CourseId[] = ['harbor', 'castle', 'seaside'] as const;
 
 export type Point = Readonly<{ x: number; y: number }>;
+export const TRACK_HEIGHT = 400;
+const WALKWAY_HALF_WIDTH = 13;
+const STATION_OFFSET = 78;
+export const STATION_WALKWAY_HALF_WIDTH = 8;
+const CHECKPOINT_SHOULDER = 8;
+// Assign the center lanes first. The six karts all face east at the same x.
+const GRID_LANES = [-6, 6, -18, 18, -30, 30] as const;
+export const KART_MAX_RACERS = GRID_LANES.length;
+export const gridPositions = (course: Course): readonly Point[] =>
+  GRID_LANES.map((offset) => ({ x: course.grid.x, y: course.grid.y + offset }));
 export type Gate = Readonly<Point & { direction: 'east' | 'south' | 'west' | 'north' }>;
 export type KartRamp = Readonly<{ takeoff: Point; landingX: number; halfWidth: number }>;
 export type BlockedRect = Readonly<{ minX: number; maxX: number; minY: number; maxY: number }>;
@@ -36,6 +46,20 @@ export type Course = Readonly<{
 }>;
 
 export type RaceGateStep = Readonly<{ next: number; lap: boolean }>;
+export type TrackStation = 'scores' | 'tracks';
+
+export function stationPosition(course: Course, station: TrackStation): Point {
+  const entry = course.approach[0];
+  return { x: entry.x + (station === 'scores' ? -STATION_OFFSET : STATION_OFFSET), y: entry.y };
+}
+
+export function trackStationAt(course: Course, position: Point): TrackStation | undefined {
+  const entry = course.approach[0];
+  const dx = position.x - entry.x;
+  if (Math.abs(position.y - entry.y) <= STATION_WALKWAY_HALF_WIDTH && Math.abs(Math.abs(dx) - STATION_OFFSET) <= 10) {
+    return dx < 0 ? 'scores' : 'tracks';
+  }
+}
 
 const pt = (x: number, y: number): Point => ({ x, y });
 
@@ -110,7 +134,7 @@ export const courses: readonly Course[] = [
       ],
     },
     halfWidth: 24,
-    grid: pt(284, 350),
+    grid: pt(284, 344),
     gates: [
       { x: 458, y: 335, direction: 'east' },
       { x: 507, y: 287, direction: 'north' },
@@ -124,8 +148,8 @@ export const courses: readonly Course[] = [
       { x: 447, y: 70, w: 30, h: 24, angle: Math.PI },
       { x: 235, y: 350, w: 34, h: 22, angle: 0 },
     ],
-    cones: [pt(385, 81), pt(547, 208), pt(422, 335), pt(301, 337), pt(104, 235)],
-    approach: [pt(284, 389), pt(284, 350)],
+    cones: [pt(385, 81), pt(547, 208), pt(422, 335), pt(349, 367), pt(104, 235)],
+    approach: [pt(284, 389), pt(284, 344)],
     stand: pt(300, 151),
     podium: pt(405, 131),
     barriers: [pt(212, 210), pt(212, 251), pt(423, 272), pt(467, 156), pt(518, 171), pt(374, 291)],
@@ -177,7 +201,7 @@ export const courses: readonly Course[] = [
       { takeoff: pt(408, 66), landingX: 368, halfWidth: 15 },
       { takeoff: pt(255, 66), landingX: 218, halfWidth: 15 },
     ],
-    cones: [pt(357, 83), pt(557, 157), pt(474, 333), pt(255, 309), pt(76, 248)],
+    cones: [pt(357, 83), pt(557, 157), pt(514, 353), pt(255, 309), pt(76, 248)],
     approach: [pt(452, 389), pt(452, 341)],
     stand: pt(292, 143),
     podium: pt(406, 122),
@@ -257,6 +281,9 @@ function isRampChannel(course: Course, x: number, y: number): boolean {
 }
 
 export function isRoad(course: Course, x: number, y: number, pad = 0): boolean {
+  // Widen the start straight, then taper the apron into the regular circuit.
+  const pastApron = Math.max(course.grid.x - 12 - x, x - course.grid.x - 36, 0);
+  if (pastApron <= 20 + pad && Math.abs(y - course.grid.y) <= 36 + pad - pastApron * 0.6) return true;
   if (course.track.kind === 'oval') return insideRoad(x, y, pad);
   if (isRampChannel(course, x, y)) return false;
   const { points } = course.track;
@@ -289,6 +316,8 @@ function isBlockedScenery(course: Course, x: number, y: number): boolean {
 }
 
 export function drivingSurface(course: Course, x: number, y: number): Surface {
+  // The painted entry bridge crosses the shoreline on the way back to the office.
+  if (y > course.grid.y && isWalkway(course, x, y)) return 'asphalt';
   if (x < 13 || x > 627 || y < 22 || y > 378 || isBlockedScenery(course, x, y)) {
     return 'blocked';
   }
@@ -298,13 +327,43 @@ export function drivingSurface(course: Course, x: number, y: number): Surface {
 }
 
 export function isWalkway(course: Course, x: number, y: number): boolean {
+  const entry = course.approach[0];
+  if (Math.abs(y - entry.y) <= STATION_WALKWAY_HALF_WIDTH && Math.abs(x - entry.x) <= STATION_OFFSET + 7) return true;
+  if (y >= entry.y) return y <= TRACK_HEIGHT && Math.abs(x - entry.x) <= WALKWAY_HALF_WIDTH;
   return course.approach
     .slice(1)
-    .some((end, index) => segmentDistanceSquared(x, y, course.approach[index], end) <= 13 ** 2);
+    .some((end, index) => segmentDistanceSquared(x, y, course.approach[index], end) <= WALKWAY_HALF_WIDTH ** 2);
+}
+
+type GateSpan = Readonly<{ min: number; max: number }>;
+const gateSpans = new WeakMap<Course, readonly GateSpan[]>();
+
+/** Contiguous cross-section of this stretch, including bends and the widened start apron. */
+export function gateRoadSpan(course: Course, index: number): GateSpan {
+  let spans = gateSpans.get(course);
+  if (!spans) {
+    spans = course.gates.map((gate) => {
+      const eastWest = gate.direction === 'east' || gate.direction === 'west';
+      const onRoad = (offset: number) => eastWest
+        ? isRoad(course, gate.x, gate.y + offset)
+        : isRoad(course, gate.x + offset, gate.y);
+      let min = 0;
+      let max = 0;
+      while (onRoad(min - 1)) min--;
+      while (onRoad(max + 1)) max++;
+      return { min, max };
+    });
+    gateSpans.set(course, spans);
+  }
+  return spans[index];
+}
+
+export function atOfficeExit(course: Course, position: Point): boolean {
+  return position.y >= TRACK_HEIGHT && Math.abs(position.x - course.approach[0].x) <= WALKWAY_HALF_WIDTH;
 }
 
 export function atGrid(course: Course, x: number, y: number): boolean {
-  return Math.hypot(x - course.grid.x, y - course.grid.y) <= 18;
+  return Math.abs(x - course.grid.x) <= 18 && Math.abs(y - course.grid.y) <= 34;
 }
 
 export function nextRaceGate(course: Course, index: number, from: Point, to: Point): RaceGateStep {
@@ -319,8 +378,8 @@ export function nextRaceGate(course: Course, index: number, from: Point, to: Poi
   const transverse = horizontal
     ? from.y + (to.y - from.y) * fraction - gate.y
     : from.x + (to.x - from.x) * fraction - gate.x;
-  const cross = horizontal ? { x: axis, y: gate.y + transverse } : { x: gate.x + transverse, y: axis };
-  if (Math.abs(transverse) > course.halfWidth + 2 || !isRoad(course, cross.x, cross.y, -3)) {
+  const span = gateRoadSpan(course, index);
+  if (transverse < span.min - CHECKPOINT_SHOULDER || transverse > span.max + CHECKPOINT_SHOULDER) {
     return { next: index, lap: false };
   }
   return { next: (index + 1) % course.gates.length, lap: index === course.gates.length - 1 };

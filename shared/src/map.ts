@@ -12,6 +12,12 @@ export const KART_ARCADE_ZONE: Readonly<{
   h: number;
 }> = { x: 22, y: 8, w: 3, h: 2 };
 
+/** Two rows of three parking bays just west of the Grand Prix entrance. */
+export const OFFICE_KART_BAYS: readonly Position[] = [8, 9].flatMap((row) =>
+  [18, 19, 20].map((col) => ({ x: (col + 0.5) * TILE_SIZE, y: (row + 0.5) * TILE_SIZE })),
+);
+export const KART_PICKUP_RADIUS = 38;
+
 /** Immutable tile world: `tiles[y * width + x]` is TILE_FLOOR or TILE_WALL. */
 export interface WorldMap {
   readonly width: number;

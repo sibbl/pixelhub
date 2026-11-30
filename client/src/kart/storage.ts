@@ -15,7 +15,8 @@ const scoreKey = (course: Course): string => `pixelhub.${course.id}.scores.v1`;
 
 export function readBestTime(course: Course): number {
   try {
-    return Number(localStorage.getItem(bestKey(course))) || 0;
+    const seconds = Number(localStorage.getItem(bestKey(course)));
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   } catch {
     return 0;
   }

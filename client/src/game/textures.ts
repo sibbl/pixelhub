@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
-import { KART_ARCADE_ZONE, TILE_SIZE, isWalkable, type WorldMap } from '@pixelhub/shared';
+import { KART_ARCADE_ZONE, OFFICE_KART_BAYS, TILE_SIZE, isWalkable, type WorldMap } from '@pixelhub/shared';
+import { kartPaint } from '../kart/paint';
 
 export const TEXTURE_WORLD = 'world-map';
-export const TEXTURE_AVATAR_BODY_0 = 'avatar-body-0';
-export const TEXTURE_AVATAR_BODY_1 = 'avatar-body-1';
 export const TEXTURE_AVATAR_HEAD = 'avatar-head';
 export const TEXTURE_AVATAR_SHADOW = 'avatar-shadow';
 
@@ -302,28 +301,21 @@ function drawKartArcadePad(g: Phaser.GameObjects.Graphics): void {
     }
   }
 
-  // Glowing lime border accent and mini pixel kart emblem in the center.
+  // Checkered flag on the portal so it reads distinctly from the six parked karts.
   g.fillStyle(0xdfff78, 1);
   g.fillRect(px + 14, py + 2, width - 28, 2);
   g.fillRect(px + 14, py + height - 4, width - 28, 2);
 
   const cx = px + Math.floor(width / 2);
   const cy = py + Math.floor(height / 2);
-  g.fillStyle(0x161b29, 1);
-  g.fillRect(cx - 10, cy - 10, 6, 4);
-  g.fillRect(cx + 4, cy - 10, 6, 4);
-  g.fillRect(cx - 10, cy + 6, 6, 4);
-  g.fillRect(cx + 4, cy + 6, 6, 4);
-  g.fillStyle(0xeaca49, 1);
-  g.fillRect(cx - 12, cy - 6, 22, 12);
-  g.fillStyle(0xefefe5, 1);
-  g.fillRect(cx + 10, cy - 4, 4, 8);
-  g.fillStyle(0xec705c, 1);
-  g.fillRect(cx - 12, cy - 4, 2, 8);
-  g.fillStyle(0x30334c, 1);
-  g.fillRect(cx - 6, cy - 4, 8, 8);
-  g.fillStyle(0xebad85, 1);
-  g.fillRect(cx - 4, cy - 4, 6, 6);
+  g.fillStyle(0xdfff78, 1);
+  g.fillRect(cx - 10, cy - 10, 2, 22);
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 5; col++) {
+      g.fillStyle((col + row) % 2 ? 0x48586a : 0xefefe5, 1);
+      g.fillRect(cx - 8 + col * 4, cy - 10 + row * 4 + Math.floor(col / 2), 4, 4);
+    }
+  }
 }
 
 /**
@@ -345,6 +337,14 @@ export function createWorldTexture(scene: Phaser.Scene, map: WorldMap): void {
   }
   RUGS.forEach((rug) => drawRug(g, rug));
   drawKartArcadePad(g);
+  for (const bay of OFFICE_KART_BAYS) {
+    g.fillStyle(0x393840, 1);
+    g.fillRect(bay.x - 16, bay.y - 16, 32, 32);
+    g.fillStyle(0xe3c081, 1);
+    g.fillRect(bay.x - 15, bay.y - 13, 27, 2);
+    g.fillRect(bay.x - 15, bay.y + 11, 27, 2);
+    g.fillRect(bay.x - 15, bay.y - 11, 2, 23);
+  }
 
   // Soft shadow on floor tiles directly south of any blocked tile.
   for (let ty = 0; ty < map.height; ty += 1) {
@@ -385,8 +385,28 @@ export function createWorldTexture(scene: Phaser.Scene, map: WorldMap): void {
   g.destroy();
 }
 
-// Avatar pixel maps. Body is drawn in white so per-player tint colors it;
-// shoes are dark and survive tint multiplication.
+export function officeKartTexture(scene: Phaser.Scene, id: number): string {
+  const paint = kartPaint(id);
+  const key = 'office-kart-' + paint;
+  if (scene.textures.exists(key)) return key;
+  const g = scene.add.graphics();
+  drawPixelMap(g, [
+    '..ww.....ww...',
+    '..ww.....ww...',
+    '.kcccccccccck.',
+    '.rccsscccccckk',
+    '.rccssccchhhkk',
+    '.rccsscccccckk',
+    '.kcccccccccck.',
+    '..ww.....ww...',
+    '..ww.....ww...',
+  ], { w: 0x1b1923, k: PALETTE.ink, c: Number.parseInt(paint.slice(1), 16), s: 0x4d4559, r: 0xec705c, h: PALETTE.paper }, 0, 0, 2);
+  g.generateTexture(key, 28, 18);
+  g.destroy();
+  return key;
+}
+
+// Bake the shirt into both walk frames so Canvas and WebGL display the same outfit.
 const BODY_FRAME_0: readonly string[] = [
   '..bbbbbbbb..',
   '.bbbbbbbbbb.',
@@ -407,10 +427,18 @@ const BODY_FRAME_1: readonly string[] = [
   '..bb....bb..',
   '..dd....dd..',
 ];
-const BODY_COLORS: Readonly<Record<string, number>> = {
-  b: 0xffffff,
-  d: PALETTE.ink,
-};
+export function avatarBodyFrames(scene: Phaser.Scene, color: string): readonly string[] {
+  return [BODY_FRAME_0, BODY_FRAME_1].map((frame, index) => {
+    const key = 'avatar-body-' + index + '-' + color;
+    if (!scene.textures.exists(key)) {
+      const g = scene.add.graphics();
+      drawPixelMap(g, frame, { b: Number.parseInt(color.slice(1), 16), d: PALETTE.ink }, 0, 0, 2);
+      g.generateTexture(key, 24, 16);
+      g.destroy();
+    }
+    return key;
+  });
+}
 
 const HEAD_MAP: readonly string[] = [
   '..hhhhhh..',
@@ -426,22 +454,12 @@ const HEAD_COLORS: Readonly<Record<string, number>> = {
   e: PALETTE.ink,
 };
 
-/** Generates all avatar part textures once (body frames, head, shadow). */
+/** Generates the shared head and shadow once. */
 export function createAvatarTextures(scene: Phaser.Scene): void {
   if (scene.textures.exists(TEXTURE_AVATAR_HEAD)) {
     return;
   }
   const unit = 2;
-
-  const body0 = scene.add.graphics();
-  drawPixelMap(body0, BODY_FRAME_0, BODY_COLORS, 0, 0, unit);
-  body0.generateTexture(TEXTURE_AVATAR_BODY_0, 12 * unit, 8 * unit);
-  body0.destroy();
-
-  const body1 = scene.add.graphics();
-  drawPixelMap(body1, BODY_FRAME_1, BODY_COLORS, 0, 0, unit);
-  body1.generateTexture(TEXTURE_AVATAR_BODY_1, 12 * unit, 8 * unit);
-  body1.destroy();
 
   const head = scene.add.graphics();
   drawPixelMap(head, HEAD_MAP, HEAD_COLORS, 0, 0, unit);

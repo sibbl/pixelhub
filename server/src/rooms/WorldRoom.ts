@@ -1,14 +1,18 @@
 import {
   EMPTY_RATE_LIMIT,
   IDLE_INPUT,
+  KART_ARCADE_ZONE,
   MAX_CLIENTS,
   MessageType,
+  OFFICE_KART_BAYS,
+  OFFICE_KART_CLEARANCE,
   SPAWN_POINTS,
   TICK_RATE,
   TILE_SIZE,
   checkRateLimit,
   createWorldMap,
   filterChatRecipients,
+  officeKartObstacles,
   sanitizeInput,
   stepPlayer,
   validateChatMessage,
@@ -17,6 +21,7 @@ import {
   type ChatBroadcast,
   type ChatError,
   type JoinOptions,
+  type KartOfficeEvent,
   type MovementInput,
   type Position,
   type RateLimitState,
@@ -33,9 +38,14 @@ import {
 } from '../metrics';
 import { loadConfig, type LiveKitConfig } from '../config';
 import { Player, WorldState } from './schema/WorldState';
+import { officeOutfits } from './officeOutfits';
+import { registerKartHorns } from './kartHorns';
+import { driverPass, gameKartFleet, type KartDepot } from './kartFleet';
+import { syncParkedKarts } from './schema/ParkedKartState';
 
 /** Per-session server-side bookkeeping (never synced to clients). */
 interface SessionData {
+  readonly pass: string;
   readonly input: MovementInput;
   readonly chatLimit: RateLimitState;
 }
@@ -44,15 +54,25 @@ export class WorldRoom extends Room<WorldState> {
   maxClients = MAX_CLIENTS;
 
   private readonly map: WorldMap = createWorldMap();
+  private readonly storage: KartDepot = { kind: 'office', bays: OFFICE_KART_BAYS, bayClear: (bay, id) =>
+    !Array.from(this.state.players.values()).some((p) => p.kartId && p.kartId !== id &&
+      Math.hypot(p.x - bay.x, p.y - bay.y) < OFFICE_KART_CLEARANCE) };
   private sessions = new Map<string, SessionData>();
   private joinCounter = 0;
   private livekit: LiveKitConfig | null = null;
+  private readonly announceKartEvent = (event: KartOfficeEvent): void => {
+    this.broadcast(MessageType.KartEvent, event);
+  };
 
   onCreate(): void {
     this.setState(new WorldState());
     // Voice is opt-in via LIVEKIT_* env vars; without them the world runs
     // exactly as before (no token messages, no client voice UI).
     this.livekit = loadConfig().livekit;
+    registerKartHorns(this, (id) => {
+      const player = this.state.players.get(id);
+      return player?.inGrandPrix || player?.racing ? undefined : player;
+    });
 
     this.onMessage(MessageType.Input, (client, payload: unknown) => {
       this.handleInput(client, payload);
@@ -60,6 +80,53 @@ export class WorldRoom extends Room<WorldState> {
     this.onMessage(MessageType.Chat, (client, payload: unknown) => {
       this.handleChat(client, payload);
     });
+    this.onMessage(MessageType.ToKartPortal, (client) => {
+      const player = this.state.players.get(client.sessionId);
+      const session = this.sessions.get(client.sessionId);
+      if (!player || !session || player.inGrandPrix || player.racing) return;
+      if (player.kartId) {
+        gameKartFleet.release(this.storage, client.sessionId, player.kartId);
+        player.kartId = 0;
+        this.syncStorage();
+      }
+      player.x = (KART_ARCADE_ZONE.x + KART_ARCADE_ZONE.w / 2) * TILE_SIZE;
+      player.y = (KART_ARCADE_ZONE.y + KART_ARCADE_ZONE.h / 2) * TILE_SIZE;
+      this.sessions.set(client.sessionId, { ...session, input: IDLE_INPUT });
+    });
+    this.onMessage(MessageType.TakeKart, (client, requested: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      const session = this.sessions.get(client.sessionId);
+      if (!player || !session || player.kartId || player.inGrandPrix) return;
+      const kart = gameKartFleet.takeOffice(this.storage, client.sessionId, session.pass, requested, player);
+      if (!kart) return;
+      player.kartId = kart.id;
+      player.kartAngle = kart.angle;
+      player.x = kart.x;
+      player.y = kart.y;
+      this.syncStorage();
+    });
+    this.onMessage(MessageType.ParkKart, (client, id: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player?.kartId && player.kartId === id) {
+        gameKartFleet.release(this.storage, client.sessionId, player.kartId, { x: player.x, y: player.y, angle: player.kartAngle });
+        player.kartId = 0;
+        this.syncStorage();
+      }
+    });
+    this.onMessage(MessageType.KartPresence, (client, active: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      const session = this.sessions.get(client.sessionId);
+      if (player && session && typeof active === 'boolean') {
+        if (active && player.kartId) {
+          gameKartFleet.release(this.storage, client.sessionId, player.kartId);
+          player.kartId = 0;
+          this.syncStorage();
+        }
+        player.inGrandPrix = active;
+        this.sessions.set(client.sessionId, { ...session, input: IDLE_INPUT });
+      }
+    });
+    this.presence.subscribe(MessageType.KartEvent, this.announceKartEvent);
 
     this.setSimulationInterval((dtMs) => this.update(dtMs), 1000 / TICK_RATE);
   }
@@ -72,12 +139,13 @@ export class WorldRoom extends Room<WorldState> {
     return { name: result.value };
   }
 
-  onJoin(client: Client, _options?: JoinOptions, auth?: { name: string }): void {
+  onJoin(client: Client, options?: JoinOptions, auth?: { name: string }): void {
     if (!auth) {
       throw new ServerError(500, 'Missing auth data.');
     }
     const spawn = this.spawnPosition(this.joinCounter);
-    const color = PLAYER_COLORS[this.joinCounter % PLAYER_COLORS.length];
+    const color = typeof options?.color === 'string' && PLAYER_COLORS.includes(options.color)
+      ? options.color : PLAYER_COLORS[this.joinCounter % PLAYER_COLORS.length];
     this.joinCounter += 1;
 
     const player = new Player();
@@ -87,7 +155,10 @@ export class WorldRoom extends Room<WorldState> {
     player.y = spawn.y;
     this.state.players.set(client.sessionId, player);
 
-    this.sessions.set(client.sessionId, { input: IDLE_INPUT, chatLimit: EMPTY_RATE_LIMIT });
+    const pass = driverPass(options?.kartPass, client.sessionId);
+    officeOutfits.set(pass, { sessionId: client.sessionId, color });
+    this.sessions.set(client.sessionId, { input: IDLE_INPUT, chatLimit: EMPTY_RATE_LIMIT, pass });
+    this.syncStorage();
     playersConnected.set(this.sessions.size);
     playersJoinedTotal.inc();
     this.sendAudioToken(client, auth.name);
@@ -118,28 +189,63 @@ export class WorldRoom extends Room<WorldState> {
       });
   }
 
-  onLeave(client: Client): void {
+  async onLeave(client: Client, consented: boolean): Promise<void> {
+    const player = this.state.players.get(client.sessionId);
+    if (player?.kartId) {
+      gameKartFleet.release(this.storage, client.sessionId, player.kartId);
+      player.kartId = 0;
+      this.syncStorage();
+    }
+    const session = this.sessions.get(client.sessionId);
+    if (!consented && player && session) {
+      this.sessions.set(client.sessionId, { ...session, input: IDLE_INPUT });
+      try {
+        const replacement = await this.allowReconnection(client, 12);
+        this.sendAudioToken(replacement, player.name);
+        return;
+      } catch { /* Grace expired or the server is shutting down. */ }
+    }
     this.state.players.delete(client.sessionId);
+    if (session && officeOutfits.get(session.pass)?.sessionId === client.sessionId) officeOutfits.delete(session.pass);
     this.sessions.delete(client.sessionId);
     playersConnected.set(this.sessions.size);
   }
 
+  onDispose(): void {
+    gameKartFleet.close(this.storage);
+    this.presence.unsubscribe(MessageType.KartEvent, this.announceKartEvent);
+  }
+
   /** One simulation tick. Public so tests can drive it deterministically. */
   update(dtMs: number): void {
+    if (this.sessions.size) this.syncStorage();
     this.state.players.forEach((player, sessionId) => {
       const session = this.sessions.get(sessionId);
       if (!session) {
         return;
       }
-      const next = stepPlayer(this.map, { x: player.x, y: player.y }, session.input, dtMs);
+      player.racing = gameKartFleet.hasTrackKart(session.pass);
+      if (player.inGrandPrix || player.racing) return;
+      const obstacles = officeKartObstacles(player.kartId, this.state.players.values(), this.state.parked.values());
+      const next = stepPlayer(this.map, player, session.input, dtMs, player.kartId > 0, obstacles);
+      if (player.kartId && (next.x !== player.x || next.y !== player.y)) {
+        player.kartAngle = Math.atan2(next.y - player.y, next.x - player.x);
+      }
       player.x = next.x;
       player.y = next.y;
     });
   }
 
+  private syncStorage(): void {
+    gameKartFleet.restock(this.storage);
+    this.state.canDeliverKart = gameKartFleet.canDeliverTo(this.storage);
+    syncParkedKarts(this.state.parked, gameKartFleet.parked(this.storage));
+  }
+
   private handleInput(client: Client, payload: unknown): void {
     const session = this.sessions.get(client.sessionId);
-    if (!session) {
+    const player = this.state.players.get(client.sessionId);
+    if (!session || !player || player.inGrandPrix || player.racing) {
       return;
     }
     this.sessions.set(client.sessionId, { ...session, input: sanitizeInput(payload) });

@@ -1,5 +1,23 @@
 import { TILE_SIZE } from './constants';
 import { isWalkable, type WorldMap } from './map';
+import type { Position } from './types';
+
+/** Sweep one axis up to the first circular obstacle. An existing overlap can separate. */
+export function stopAtContact(from: Position, axis: 'x' | 'y', to: number, obstacles: readonly Position[], clearance: number): number {
+  const delta = to - from[axis];
+  if (!delta || !obstacles.length) return to;
+  const sign = Math.sign(delta);
+  const across = axis === 'x' ? 'y' : 'x';
+  let travel = Math.abs(delta);
+  for (const obstacle of obstacles) {
+    const ahead = (obstacle[axis] - from[axis]) * sign;
+    const side = obstacle[across] - from[across];
+    if (ahead <= 0 || ahead >= travel + clearance || Math.abs(side) >= clearance) continue;
+    const gap = ahead - Math.sqrt(clearance * clearance - side * side);
+    travel = Math.min(travel, Math.max(0, gap));
+  }
+  return travel === Math.abs(delta) ? to : from[axis] + sign * travel;
+}
 
 /**
  * True when a square hitbox centered at (cx, cy) with side `size` (pixels)

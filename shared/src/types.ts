@@ -22,6 +22,8 @@ export const IDLE_INPUT: MovementInput = {
 /** Options a client sends when joining the world room. */
 export interface JoinOptions {
   readonly name?: unknown;
+  readonly kartPass?: unknown;
+  readonly color?: unknown;
 }
 
 /** A chat message broadcast by the server to players in range. */
@@ -52,6 +54,11 @@ export const MessageType = {
   Chat: 'chat',
   ChatError: 'chat-error',
   AudioToken: 'audio-token',
+  KartPresence: 'kart-presence',
+  KartEvent: 'kart-event',
+  ToKartPortal: 'to-kart-portal',
+  TakeKart: 'take-kart',
+  ParkKart: 'park-kart',
 } as const;
 
 export type MessageTypeValue = (typeof MessageType)[keyof typeof MessageType];

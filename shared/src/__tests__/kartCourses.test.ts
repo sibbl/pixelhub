@@ -4,13 +4,27 @@ import {
   atGrid,
   courses,
   drivingSurface,
+  gridPositions,
   isRoad,
   isWalkway,
   nextRaceGate,
+  stationPosition,
+  trackStationAt,
   surfacePace,
 } from '../kart/courses';
 
 describe.each(courses)('$name', (course) => {
+  it('gives all six nose-to-line lanes a clear asphalt launch', () => {
+    const lanes = gridPositions(course);
+    expect(lanes).toHaveLength(6);
+    expect(new Set(lanes.map((p) => p.x))).toEqual(new Set([course.grid.x]));
+    const ys = lanes.map((p) => p.y).sort((a, b) => a - b);
+    for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThan(10);
+    for (const lane of lanes) {
+      expect(atGrid(course, lane.x, lane.y)).toBe(true);
+      for (let dx = 0; dx <= 36; dx++) expect(drivingSurface(course, lane.x + dx, lane.y)).toBe('asphalt');
+    }
+  });
   it('keeps the whole boost inside driveable asphalt', () => {
     for (const boost of course.boosts) {
       for (let dx = -boost.w / 2; dx <= boost.w / 2; dx++) {
@@ -21,7 +35,7 @@ describe.each(courses)('$name', (course) => {
     }
   });
 
-  it('connects only the entry and grid; the grandstand has no walkway', () => {
+  it('connects Entry, both stations and the grid', () => {
     const path = course.approach;
     for (let i = 1; i < path.length; i++) {
       for (let t = 0; t <= 1; t += 0.05) {
@@ -38,6 +52,16 @@ describe.each(courses)('$name', (course) => {
     expect(isWalkway(course, course.grid.x, course.grid.y - 35)).toBe(false);
     expect(atGrid(course, course.approach[0].x, course.approach[0].y)).toBe(false);
     expect(atGrid(course, course.grid.x, course.grid.y)).toBe(true);
+    expect(trackStationAt(course, path[0])).toBeUndefined();
+    for (const station of ['scores', 'tracks'] as const) {
+      const target = stationPosition(course, station);
+      expect(trackStationAt(course, target)).toBe(station);
+      expect(atGrid(course, target.x, target.y)).toBe(false);
+      for (let x = Math.min(target.x, path[0].x); x <= Math.max(target.x, path[0].x); x++) {
+        expect(isWalkway(course, x, target.y)).toBe(true);
+      }
+      expect(isWalkway(course, target.x, 400)).toBe(false);
+    }
     expect(isRoad(course, course.grid.x, course.grid.y, -5)).toBe(true);
 
     const start = course.gates[course.gates.length - 1];
@@ -66,6 +90,27 @@ describe.each(courses)('$name', (course) => {
     expect(
       nextRaceGate(course, 0, { x: finish.x - 3, y: finish.y }, { x: finish.x + 3, y: finish.y }),
     ).toEqual({ next: 0, lap: false });
+  });
+
+  it('counts every lane of every gate and eight pixels of shoulder on either side', () => {
+    for (const [i, gate] of course.gates.entries()) {
+      const eastWest = gate.direction === 'east' || gate.direction === 'west';
+      const sign = gate.direction === 'east' || gate.direction === 'south' ? 1 : -1;
+      const point = (across: number, along = 0) => ({
+        x: gate.x + (eastWest ? along * sign : across),
+        y: gate.y + (eastWest ? across : along * sign),
+      });
+      for (const side of [-1, 1]) {
+        let edge = 0;
+        while (isRoad(course, point(edge + side).x, point(edge + side).y)) edge += side;
+        for (let offset = 0; offset <= Math.abs(edge) + 8; offset++) {
+          const crossing = nextRaceGate(course, i, point(offset * side, -2), point(offset * side, 2));
+          expect(crossing.next).toBe((i + 1) % course.gates.length);
+        }
+        const outside = edge + 9 * side;
+        expect(nextRaceGate(course, i, point(outside, -2), point(outside, 2)).next).toBe(i);
+      }
+    }
   });
 
   it('blocks obstacles, podiums, and braziers and slows non-road surfaces', () => {

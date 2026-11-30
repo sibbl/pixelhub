@@ -1,9 +1,10 @@
 import {
-  KART_COURSE_IDS,
+  KART_MAX_RACERS,
   KART_ROOM_NAME,
   KartMessageType,
   stepKartDrive,
   stepKartWalk,
+  trackObstacles,
   validateDisplayName,
   type Course,
   type CourseId,
@@ -11,18 +12,22 @@ import {
   type KartDriveState,
   type KartPhase,
   type KartPlayer,
+  type ParkedKart,
+  type KartMessageTypeValue,
   type KartSnapshot,
   type MovementInput,
   type RaceStanding,
 } from '@pixelhub/shared';
 import { Client, type Room } from 'colyseus.js';
-import { buildEndpoint } from '../net/connection';
+import { connectionErrorCode, lostSeat, requiresLogin } from '../net/retry';
+import { buildEndpoint, kartPass } from '../net/connection';
 
-export type LocalKartPhase = 'walk' | 'practice' | 'countdown' | 'race' | 'finished' | 'finish';
+export type LocalKartPhase = 'walk' | 'grid' | 'countdown' | 'race' | 'finished' | 'finish';
 
 export interface RemoteKartState {
   readonly phase: KartPhase;
-  readonly host: string;
+  readonly heatSize: number;
+  readonly parked?: { forEach(cb: (kart: ParkedKart) => void): void };
   readonly countdown: number;
   readonly elapsed: number;
   readonly canStart: boolean;
@@ -33,9 +38,7 @@ export interface RemoteKartState {
 export interface OnlineHudState {
   readonly phase: LocalKartPhase;
   readonly buttonLabel: string;
-  readonly buttonDisabled: boolean;
-  readonly statusText: string;
-  readonly onlineSummary: string;
+  readonly action?: KartMessageTypeValue;
 }
 
 const TELEPORT_SNAP_DISTANCE = 40;
@@ -47,6 +50,7 @@ export function snapshotFromRoomState(state: RemoteKartState): KartSnapshot {
     drivers.push({
       id: driver.id,
       name: driver.name,
+      color: driver.color,
       x: driver.x,
       y: driver.y,
       angle: driver.angle,
@@ -55,6 +59,9 @@ export function snapshotFromRoomState(state: RemoteKartState): KartSnapshot {
       lap: driver.lap,
       gate: driver.gate,
       mounted: driver.mounted,
+      kartId: driver.kartId,
+      drafting: driver.drafting,
+      queued: driver.queued,
       finished: driver.finished,
       finishSeconds: driver.finishSeconds ?? 0,
     });
@@ -64,12 +71,18 @@ export function snapshotFromRoomState(state: RemoteKartState): KartSnapshot {
     podium.push({
       id: standing.id,
       name: standing.name,
+      color: standing.color,
       seconds: standing.seconds,
+      x: standing.x,
+      y: standing.y,
     });
   });
+  const parked: ParkedKart[] = [];
+  state.parked?.forEach(({ id, x, y, angle }) => parked.push({ id, x, y, angle }));
   return {
     phase: state.phase,
-    host: state.host,
+    heatSize: state.heatSize,
+    parked,
     countdown: state.countdown,
     elapsed: state.elapsed,
     canStart: state.canStart,
@@ -86,68 +99,28 @@ export function deriveOnlineHudState(
   const me = snapshot.drivers.find((driver) => driver.id === sessionId);
   if (!me) return undefined;
 
-  const isHost = snapshot.host === me.id;
-  const canMount = !me.mounted && isNearGrid && (snapshot.phase === 'lobby' || snapshot.phase === 'podium');
-  const canStart = isHost && snapshot.canStart;
-
-  const phase: LocalKartPhase = !me.mounted
-    ? 'walk'
-    : snapshot.phase === 'podium'
-      ? 'finish'
-      : snapshot.phase === 'countdown'
-        ? 'countdown'
-        : snapshot.phase === 'race' && me.finished
-          ? 'finished'
-          : snapshot.phase === 'race'
-            ? 'race'
-            : 'practice';
-
-  const buttonLabel = canStart
-    ? snapshot.phase === 'podium'
-      ? 'Rematch '
-      : 'Start multiplayer '
-    : !me.mounted
-      ? 'Mount kart '
-      : snapshot.phase === 'podium'
-        ? isHost
-          ? 'Need 2 drivers '
-          : 'Waiting for host '
-        : snapshot.phase === 'lobby'
-          ? 'Waiting for host '
-          : me.finished
-            ? 'Finished '
-            : 'Race running ';
-
-  const statusText = !me.mounted
-    ? isNearGrid && (snapshot.phase === 'lobby' || snapshot.phase === 'podium')
-      ? 'Press X to mount your kart.'
-      : 'Follow the marked path to the grid.'
-    : snapshot.phase === 'podium'
-      ? canStart
-        ? 'Podium · ready for rematch.'
-        : isHost
-          ? 'Podium · waiting for a second driver.'
-          : 'Podium · waiting for host rematch.'
-      : snapshot.phase === 'lobby' && !snapshot.canStart
-        ? 'Waiting for a second driver to mount.'
-        : me.finished
-          ? 'Finished! Waiting for other drivers.'
-          : `Multiplayer ${snapshot.phase}`;
-
-  const racers = snapshot.drivers.filter((driver) => driver.mounted).length;
-  const detail =
-    snapshot.phase === 'lobby'
-      ? `${racers}/8 on grid`
-      : snapshot.phase === 'podium'
-        ? 'Podium'
-        : `${racers} racing`;
-
+  const grid = snapshot.drivers.filter((p) => p.mounted);
+  const open = snapshot.canStart;
+  const full = grid.length === KART_MAX_RACERS;
+  if (me.queued) return {
+    phase: 'walk', buttonLabel: 'Leave queue', action: KartMessageType.Dismount,
+  };
+  if (!me.mounted && !open) return {
+    phase: 'walk', action: isNearGrid ? KartMessageType.Enroll : undefined,
+    buttonLabel: 'Join next race',
+  };
+  if (open) {
+    return {
+      phase: me.mounted ? 'grid' : me.finished && snapshot.phase === 'podium' ? 'finish' : 'walk',
+      action: !me.mounted && isNearGrid ? KartMessageType.Mount : undefined,
+      buttonLabel: full ? 'Join waiting list' : 'Get in kart',
+    };
+  }
+  if (snapshot.phase === 'countdown') return {
+    phase: 'countdown', buttonLabel: 'Get ready',
+  };
   return {
-    phase,
-    buttonLabel,
-    buttonDisabled: !(canMount || canStart),
-    statusText,
-    onlineSummary: `${snapshot.drivers.length} online · ${detail}`,
+    phase: me.finished ? 'finished' : 'race', buttonLabel: me.finished ? 'Finished' : 'Racing',
   };
 }
 
@@ -237,7 +210,7 @@ export class KartOnlinePredictor {
 
     for (const driver of snapshot.drivers) {
       if (driver.id === sessionId) {
-        const predicted = this.advanceLocal(course, snapshot.phase, driver, input, dt, smoothing);
+        const predicted = this.advanceLocal(course, snapshot, driver, input, dt, smoothing);
         predictedDrivers.push(predicted);
       } else {
         predictedDrivers.push(this.advanceRemote(driver, smoothing));
@@ -249,7 +222,7 @@ export class KartOnlinePredictor {
 
   private advanceLocal(
     course: Course,
-    phase: KartPhase,
+    snapshot: KartSnapshot,
     authoritative: KartPlayer,
     input: MovementInput,
     dt: number,
@@ -266,12 +239,13 @@ export class KartOnlinePredictor {
       gate: authoritative.gate,
     };
 
-    if (!authoritative.finished) {
+    if (!authoritative.finished || !authoritative.mounted) {
+      const obstacles = snapshot.phase === 'race' ? trackObstacles(course, authoritative, snapshot.drivers) : [];
       if (!authoritative.mounted) {
-        const nextPos = stepKartWalk(course, current, input, dt);
+        const nextPos = stepKartWalk(course, current, input, dt, obstacles);
         current = { ...current, x: nextPos.x, y: nextPos.y };
-      } else if (phase === 'race') {
-        const step = stepKartDrive(course, current, input, dt, false);
+      } else if (snapshot.phase === 'race') {
+        const step = stepKartDrive(course, current, input, dt, false, authoritative.drafting, obstacles);
         current = step.state;
       }
     }
@@ -334,66 +308,53 @@ export class KartOnlinePredictor {
 
 export type KartConnectResult =
   | Readonly<{ ok: true; room: Room<RemoteKartState> }>
-  | Readonly<{ ok: false; message: string }>;
+  | Readonly<{ ok: false; message: string; recovery: 'retry' | 'login' | 'choose' | 'stop' }>;
 
 export interface KartRoomCallbacks {
   readonly onSnapshot: (snapshot: KartSnapshot) => void;
   readonly onLeaderboard: (boards: KartBoards) => void;
+  readonly onHonk: (gain: number) => void;
+  readonly onHonkFlash: (id: string) => void;
   readonly onLeave: () => void;
-}
-
-export interface KartLaunchParams {
-  readonly name: string | undefined;
-  readonly course: CourseId | undefined;
-  readonly autojoin: boolean;
-  readonly embedded: boolean;
-}
-
-export function parseKartLaunchParams(search: string): KartLaunchParams {
-  const params = new URLSearchParams(search);
-  const rawName = params.get('name')?.trim();
-  const rawCourse = params.get('course');
-  const course = KART_COURSE_IDS.includes(rawCourse as CourseId)
-    ? (rawCourse as CourseId)
-    : undefined;
-  return {
-    name: rawName || undefined,
-    course,
-    autojoin: params.get('autojoin') === '1',
-    embedded: params.get('embedded') === '1',
-  };
 }
 
 export async function connectKartRoom(
   courseId: CourseId,
   rawName: string,
   callbacks: KartRoomCallbacks,
+  target?: { roomId: string; invitation: boolean },
 ): Promise<KartConnectResult> {
   const validated = validateDisplayName(rawName);
   if (!validated.ok) {
-    return { ok: false, message: validated.error };
+    return { ok: false, message: validated.error, recovery: 'stop' };
   }
 
   try {
-    const room = await new Client(buildEndpoint()).joinOrCreate<RemoteKartState>(KART_ROOM_NAME, {
-      name: validated.value,
-      course: courseId,
-    });
+    const client = new Client(buildEndpoint());
+    const options = { name: validated.value, course: courseId, kartPass };
+    let room: Room<RemoteKartState> | undefined;
+    if (target) {
+      try {
+        room = await client.joinById<RemoteKartState>(target.roomId, target.invitation ? { ...options, joinGrid: true } : options);
+      } catch (error) {
+        if (!lostSeat(error)) throw error;
+        if (target.invitation) return {
+          ok: false, message: 'This race room is unavailable.', recovery: 'choose',
+        };
+      }
+    }
+    room ??= await client.joinOrCreate<RemoteKartState>(KART_ROOM_NAME, options);
     room.onStateChange((state) => callbacks.onSnapshot(snapshotFromRoomState(state)));
+    room.onMessage(KartMessageType.Honk, callbacks.onHonk);
+    room.onMessage(KartMessageType.HonkFlash, callbacks.onHonkFlash);
     room.onMessage(KartMessageType.Leaderboard, (boards: KartBoards) =>
       callbacks.onLeaderboard(boards),
     );
     room.onLeave(() => callbacks.onLeave());
     return { ok: true, room };
   } catch (error) {
-    const statusCode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? Number((error as { code: unknown }).code)
-        : 0;
-    const message =
-      statusCode >= 400 && statusCode < 500 && error instanceof Error && error.message
-        ? error.message
-        : 'Race server unavailable; solo practice.';
-    return { ok: false, message };
+    if (requiresLogin(error)) return { ok: false, message: 'Session expired.', recovery: 'login' };
+    if (connectionErrorCode(error) === 400) return { ok: false, message: 'Could not enter this circuit.', recovery: 'stop' };
+    return { ok: false, message: 'Reconnecting to the track…', recovery: 'retry' };
   }
 }

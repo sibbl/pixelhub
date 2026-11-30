@@ -1,5 +1,5 @@
 import { validateDisplayName } from '@pixelhub/shared';
-import { buildKartLaunchUrl, readSavedDriverName, saveDriverName } from './kartOverlay';
+import { readSavedDriverName, saveDriverName } from './kartOverlay';
 
 interface JoinScreenOptions {
   readonly onJoin: (name: string) => Promise<void>;
@@ -19,20 +19,11 @@ export function setupJoinScreen({ onJoin }: JoinScreenOptions): void {
   const form = getElement<HTMLFormElement>('join-form');
   const input = getElement<HTMLInputElement>('join-name');
   const error = getElement<HTMLParagraphElement>('join-error');
-  const kartLink = document.getElementById('join-kart') as HTMLAnchorElement | null;
-
-  const syncKartLink = (): void => {
-    if (kartLink) {
-      kartLink.href = buildKartLaunchUrl({ name: input.value });
-    }
-  };
 
   if (!input.value) {
     const saved = readSavedDriverName();
     if (saved) input.value = saved;
   }
-  syncKartLink();
-  input.addEventListener('input', syncKartLink);
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();

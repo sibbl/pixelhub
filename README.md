@@ -74,11 +74,13 @@ pnpm install
 pnpm dev        # server on :2567 + Vite client on http://localhost:5173
 ```
 
-Production-like stack (nginx client on `http://localhost:8080`):
+To run the local Docker stack with guest access, open `http://localhost:8080` after starting the services.
 
 ```bash
 docker compose -f docker-compose.dev.yml up --build
 ```
+
+For a shared deployment, the default `compose.yaml` puts Google or GitHub login in front of the office, racing and WebSockets. Choose a provider and list the email addresses that may enter. [Set up login and HTTPS](docs/deployment/setup.md#google-or-github-login)
 
 Other useful commands:
 

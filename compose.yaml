@@ -1,0 +1,52 @@
+# Protected deployment. The host's HTTPS ingress forwards to the gateway.
+services:
+  gateway:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    command: ["--config=/etc/pixelhub/oauth2-proxy.cfg"]
+    environment:
+      OAUTH2_PROXY_PROVIDER: ${OAUTH2_PROXY_PROVIDER:?Choose google or github}
+      OAUTH2_PROXY_REDIRECT_URL: https://${PIXELHUB_HOST:?Set the public hostname}/oauth2/callback
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?Set the OAuth client ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?Set the OAuth client secret}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?Set a session cookie secret}
+      OAUTH2_PROXY_EMAIL_DOMAINS: ${PIXELHUB_ALLOWED_DOMAIN:-}
+    configs:
+      - source: gateway-config
+        target: /etc/pixelhub/oauth2-proxy.cfg
+      - source: allowed-emails
+        target: /etc/pixelhub/allowed-emails
+    ports:
+      - '127.0.0.1:4180:4180'
+    depends_on:
+      - client
+    restart: unless-stopped
+
+  client:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.client
+    depends_on:
+      - server
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.server
+    environment:
+      PIXELHUB_KART_SCORES_FILE: /home/node/kart-scores.json
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    volumes:
+      - kart-data:/home/node
+    restart: unless-stopped
+
+configs:
+  gateway-config:
+    file: ./docker/oauth2-proxy.cfg
+  allowed-emails:
+    content: "${PIXELHUB_ALLOWED_EMAILS:-}\n"
+
+volumes:
+  kart-data:

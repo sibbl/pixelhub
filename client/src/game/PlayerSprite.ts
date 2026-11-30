@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import {
   PALETTE,
-  TEXTURE_AVATAR_BODY_0,
-  TEXTURE_AVATAR_BODY_1,
+  avatarBodyFrames,
   TEXTURE_AVATAR_HEAD,
   TEXTURE_AVATAR_SHADOW,
+  officeKartTexture,
 } from './textures';
+import { HORN_FLASH_MS, hornWaves } from '../kart/hornFlash';
 
 const BUBBLE_LIFETIME_MS = 4000;
 const BUBBLE_MAX_WIDTH = 150;
@@ -22,7 +23,11 @@ export class PlayerSprite {
   private readonly scene: Phaser.Scene;
   private readonly body: Phaser.GameObjects.Image;
   private readonly head: Phaser.GameObjects.Image;
+  private readonly frames: readonly string[];
   private currentFrame = 0;
+  private kart: Phaser.GameObjects.Image | undefined;
+  private kartId = 0;
+  private horn?: Phaser.GameObjects.Image;
 
   private bubble: Phaser.GameObjects.Container | null = null;
   private bubbleBg: Phaser.GameObjects.Graphics | null = null;
@@ -37,14 +42,12 @@ export class PlayerSprite {
       .image(0, FEET_Y + 1, TEXTURE_AVATAR_SHADOW)
       .setAlpha(0.25);
 
-    this.body = scene.add
-      .image(0, FEET_Y, TEXTURE_AVATAR_BODY_0)
-      .setOrigin(0.5, 1)
-      .setTint(Number.parseInt(color.replace('#', ''), 16));
+    this.frames = avatarBodyFrames(scene, color);
+    this.body = scene.add.image(0, FEET_Y, this.frames[0]).setOrigin(0.5, 1);
 
     this.head = scene.add.image(0, -2, TEXTURE_AVATAR_HEAD).setOrigin(0.5, 1);
 
-    const label = scene.add
+    const nameLabel = scene.add
       .text(0, -18, name, {
         fontFamily: 'monospace',
         fontSize: '10px',
@@ -54,7 +57,7 @@ export class PlayerSprite {
       })
       .setOrigin(0.5, 1);
 
-    this.container = scene.add.container(x, y, [shadow, this.body, this.head, label]);
+    this.container = scene.add.container(x, y, [shadow, this.body, this.head, nameLabel]);
     this.container.setDepth(y);
     this.container.setAlpha(0);
     scene.tweens.add({ targets: this.container, alpha: 1, duration: FADE_MS });
@@ -63,6 +66,39 @@ export class PlayerSprite {
   setPosition(x: number, y: number): void {
     this.container.setPosition(x, y);
     this.container.setDepth(y);
+  }
+
+  flashHorn(): void {
+    const scene = this.scene;
+    if (!this.horn) {
+      const key = 'kart-horn-waves';
+      if (!scene.textures.exists(key)) scene.textures.addCanvas(key, hornWaves());
+      this.horn = scene.add.image(0, -12, key).setOrigin(0, 0.5);
+      this.container.add(this.horn);
+    }
+    const horn = this.horn;
+    scene.tweens.killTweensOf(horn);
+    horn.setX(12).setAlpha(1).setVisible(true);
+    scene.tweens.add({ targets: horn, x: 20, alpha: 0, duration: HORN_FLASH_MS, onComplete: () => horn.setVisible(false) });
+  }
+
+  setKart(id: number, angle: number): void {
+    if (id !== this.kartId) {
+      this.kartId = id;
+      this.body.setScale(id ? 0.4 : 1).setY(id ? 5 : FEET_Y);
+      this.head.setY(id ? 1 : -2).setScale(id ? 0.7 : 1);
+      if (id) {
+        const texture = officeKartTexture(this.scene, id);
+        if (!this.kart) {
+          this.kart = this.scene.add.image(0, 3, texture);
+          this.container.addAt(this.kart, this.container.getIndex(this.body));
+        }
+        this.kart.setTexture(texture);
+      }
+      this.kart?.setVisible(Boolean(id));
+      if (!id) this.horn?.setVisible(false);
+    }
+    if (id) this.kart?.setRotation(angle);
   }
 
   /** Shows or hides the green voice ring under the avatar while speaking. */
@@ -87,12 +123,13 @@ export class PlayerSprite {
 
   /** Advances the 2-frame walk bob. Call once per scene update. */
   updateWalk(timeMs: number, moving: boolean): void {
+    if (this.kartId) return;
     const frame = moving ? Math.floor(timeMs / WALK_FRAME_MS) % 2 : 0;
     if (frame === this.currentFrame) {
       return;
     }
     this.currentFrame = frame;
-    this.body.setTexture(frame === 0 ? TEXTURE_AVATAR_BODY_0 : TEXTURE_AVATAR_BODY_1);
+    this.body.setTexture(this.frames[frame]);
     const hop = frame === 1 ? -1 : 0;
     this.body.setY(FEET_Y + hop);
     this.head.setY(-2 + hop);
@@ -171,6 +208,7 @@ export class PlayerSprite {
     this.bubbleTimer?.remove();
     this.bubbleTimer = null;
     this.scene.tweens.killTweensOf(this.container);
+    if (this.horn) this.scene.tweens.killTweensOf(this.horn);
     if (this.bubble) {
       this.scene.tweens.killTweensOf(this.bubble);
     }

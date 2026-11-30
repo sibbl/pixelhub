@@ -28,7 +28,6 @@ export default defineConfig({
     target: 'es2020',
     chunkSizeWarningLimit: 1600,
     rollupOptions: {
-      input: { world: resolve(__dirname, 'index.html'), kart: resolve(__dirname, 'kart.html') },
       output: {
         // Phaser in its own chunk: app changes never bust the engine cache.
         manualChunks: { phaser: ['phaser'] },

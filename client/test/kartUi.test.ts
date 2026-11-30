@@ -1,11 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IDLE_INPUT, courses, type KartBoards, type KartPlayer, type KartSnapshot } from '@pixelhub/shared';
+import { IDLE_INPUT, KartMessageType, courses, type KartBoards, type KartPlayer, type KartSnapshot } from '@pixelhub/shared';
 import { formatRaceTime } from '../src/kart/canvasDraw';
+import { fitMapViewport, followMapPoint } from '../src/game/mapViewport';
+import { setupRaceHud } from '../src/kart/raceHud';
 import {
   KartOnlinePredictor,
   connectKartRoom,
   deriveOnlineHudState,
-  parseKartLaunchParams,
 } from '../src/kart/onlineClient';
 import { kartFacingOctant } from '../src/kart/renderer';
 import {
@@ -16,7 +19,6 @@ import {
   saveBestTime,
 } from '../src/kart/storage';
 import {
-  buildKartLaunchUrl,
   formatKartLobbySummary,
   readSavedDriverName,
   saveDriverName,
@@ -24,10 +26,12 @@ import {
 } from '../src/ui/kartOverlay';
 
 const harbor = courses[0];
+const appHtml = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
 
 const makeDriver = (overrides: Partial<KartPlayer> = {}): KartPlayer => ({
   id: 'p1',
   name: 'Ada',
+  color: '#d19a66',
   x: harbor.grid.x,
   y: harbor.grid.y,
   angle: 0,
@@ -36,6 +40,9 @@ const makeDriver = (overrides: Partial<KartPlayer> = {}): KartPlayer => ({
   lap: 0,
   gate: 0,
   mounted: true,
+  kartId: 1,
+  drafting: false,
+  queued: false,
   finished: false,
   finishSeconds: 0,
   ...overrides,
@@ -43,7 +50,8 @@ const makeDriver = (overrides: Partial<KartPlayer> = {}): KartPlayer => ({
 
 const makeSnapshot = (overrides: Partial<KartSnapshot> = {}): KartSnapshot => ({
   phase: 'lobby',
-  host: 'p1',
+  heatSize: 0,
+  parked: [],
   countdown: 0,
   elapsed: 0,
   canStart: false,
@@ -130,7 +138,7 @@ describe('kart canvasDraw & storage (jsdom)', () => {
 });
 
 describe('online kart HUD state & prediction', () => {
-  it('derives distinct HUD states for finished racers, non-host podium, and walking spectators', () => {
+  it('derives distinct HUD states for finished racers, an open rematch, and walking spectators', () => {
     const finishedDuringRace = makeSnapshot({
       phase: 'race',
       drivers: [
@@ -140,12 +148,10 @@ describe('online kart HUD state & prediction', () => {
     });
     const finishedHud = deriveOnlineHudState(finishedDuringRace, 'p1', false);
     expect(finishedHud?.phase).toBe('finished');
-    expect(finishedHud?.buttonLabel).toBe('Finished ');
-    expect(finishedHud?.statusText).toContain('Waiting for other drivers');
+    expect(finishedHud?.buttonLabel).toBe('Finished');
 
     const podiumSnapshot = makeSnapshot({
       phase: 'podium',
-      host: 'p1',
       canStart: true,
       drivers: [
         makeDriver({ id: 'p1', mounted: true }),
@@ -153,13 +159,13 @@ describe('online kart HUD state & prediction', () => {
         makeDriver({ id: 'p3', name: 'Casey', mounted: false }),
       ],
     });
-    expect(deriveOnlineHudState(podiumSnapshot, 'p1', false)?.buttonLabel).toBe('Rematch ');
-    expect(deriveOnlineHudState(podiumSnapshot, 'p2', false)?.buttonLabel).toBe('Waiting for host ');
+    expect(deriveOnlineHudState(podiumSnapshot, 'p1', false)).toMatchObject({ phase: 'grid', action: undefined });
+    expect(deriveOnlineHudState(podiumSnapshot, 'p2', false)).toMatchObject({ phase: 'grid', action: undefined });
 
     const spectatorHud = deriveOnlineHudState(podiumSnapshot, 'p3', true);
     expect(spectatorHud?.phase).toBe('walk');
-    expect(spectatorHud?.buttonLabel).toBe('Mount kart ');
-    expect(spectatorHud?.buttonDisabled).toBe(false);
+    expect(spectatorHud?.buttonLabel).toBe('Get in kart');
+    expect(spectatorHud?.action).toBe(KartMessageType.Mount);
   });
 
   it('predicts local movement and smoothly interpolates remote drivers', () => {
@@ -204,7 +210,7 @@ describe('online kart HUD state & prediction', () => {
   });
 
   it('validates display names client-side before attempting a network connection', async () => {
-    const callbacks = { onSnapshot: vi.fn(), onLeaderboard: vi.fn(), onLeave: vi.fn() };
+    const callbacks = { onSnapshot: vi.fn(), onLeaderboard: vi.fn(), onHonk: vi.fn(), onHonkFlash: vi.fn(), onLeave: vi.fn() };
     const empty = await connectKartRoom('harbor', '   ', callbacks);
     expect(empty.ok).toBe(false);
     if (!empty.ok) expect(empty.message).toMatch(/name/i);
@@ -225,58 +231,91 @@ describe('online kart HUD state & prediction', () => {
     expect(kartFacingOctant(-Math.PI / 4)).toBe(7); // NE
   });
 
-  it('parses and builds integrated PixelHub Grand Prix launch params & overlay state', () => {
+  it('keeps driver names and formats the live office lobby summary', () => {
     vi.stubGlobal('localStorage', createMemoryStorage());
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
     try {
       saveDriverName('  Ada  ');
       expect(readSavedDriverName()).toBe('Ada');
-
-      const url = buildKartLaunchUrl({ name: 'Ada', course: 'seaside', autojoin: true, embedded: true });
-      expect(url).toBe('/kart.html?name=Ada&course=seaside&autojoin=1&embedded=1');
-      expect(parseKartLaunchParams(url.slice('/kart.html'.length))).toEqual({
-        name: 'Ada',
-        course: 'seaside',
-        autojoin: true,
-        embedded: true,
-      });
-      expect(parseKartLaunchParams('?course=unknown').course).toBeUndefined();
-
       expect(formatKartLobbySummary({ totalPlayers: 0, rooms: [] })).toContain('Open track');
-      expect(
-        formatKartLobbySummary({
-          totalPlayers: 3,
-          rooms: [{ course: 'castle', players: 3, racers: 2, phase: 'race' }],
-        }),
-      ).toBe('2 racing · Ember Keep');
-
-      document.body.innerHTML = `
-        <div id="arcade-prompt" class="hidden"><button id="arcade-prompt-play"></button></div>
-        <div id="kart-overlay" class="hidden">
-          <button id="kart-close"></button>
-          <iframe id="kart-frame" src="about:blank"></iframe>
-        </div>
-        <button id="arcade-launch"><small id="arcade-live-status"></small></button>
-      `;
-      const onOpenChange = vi.fn();
-      const overlay = setupKartOverlay({ playerName: 'Ada', onOpenChange });
-
-      overlay.setInArcadeZone(true);
-      expect(document.getElementById('arcade-prompt')?.classList.contains('hidden')).toBe(false);
-
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
-      expect(overlay.isOpen()).toBe(true);
-      expect(onOpenChange).toHaveBeenLastCalledWith(true);
-      expect((document.getElementById('kart-frame') as HTMLIFrameElement).src).toContain(
-        'name=Ada&autojoin=1&embedded=1',
-      );
-      expect(document.getElementById('arcade-prompt')?.classList.contains('hidden')).toBe(true);
-
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(overlay.isOpen()).toBe(false);
-      expect(onOpenChange).toHaveBeenLastCalledWith(false);
+      expect(formatKartLobbySummary({
+        totalPlayers: 3,
+        rooms: [{ course: 'castle', players: 3, racers: 2, phase: 'race' }],
+      })).toBe('2 racing · Ember Keep');
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('shares the office map viewport and chat, including before the kart module has loaded', () => {
+    document.body.innerHTML = new DOMParser().parseFromString(appHtml, 'text/html').body.innerHTML;
+    const viewport = document.getElementById('kart-overlay')!;
+    const track = document.getElementById('track')!;
+    const menu = document.querySelector<HTMLDetailsElement>('#kart-menu')!;
+    const overlay = setupKartOverlay({ read: () => IDLE_INPUT, reset: vi.fn() });
+    const changed = vi.fn();
+    const launch = { name: 'Ada', course: 'seaside' } as const;
+    overlay.open(launch, changed);
+    overlay.open(launch, changed);
+    expect(viewport.parentElement?.id).toBe('game');
+    expect(viewport.hidden).toBe(false);
+    expect(document.body.classList.contains('embedded')).toBe(true);
+    expect(changed.mock.calls).toEqual([[true]]);
+    menu.open = true;
+    track.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu.open).toBe(false);
+    document.getElementById('chat-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(overlay.isOpen()).toBe(true);
+    menu.open = true;
+    document.getElementById('game')!.focus();
+    expect(menu.open).toBe(true);
+    document.getElementById('kart-close')!.click();
+    expect(overlay.isOpen()).toBe(false);
+    expect(document.body.classList.contains('embedded')).toBe(false);
+    overlay.open(launch, changed);
+    track.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(changed.mock.calls).toEqual([[true], [false], [true], [false]]);
+    expect(viewport.hidden).toBe(true);
+  });
+});
+
+describe('full-screen race camera and HUD', () => {
+  const world = { width: 640, height: 400 };
+
+  it.each([[320, 568], [844, 390], [1040, 900], [2560, 1080]])('fills a %i × %i map and keeps the driver in view', (width, height) => {
+    const view = fitMapViewport({ width, height }, world);
+    const zoom = Math.max(2, width / world.width, height / world.height);
+    expect(view.width * zoom).toBeGreaterThanOrEqual(width);
+    expect(view.height * zoom).toBeGreaterThanOrEqual(height);
+    for (const focus of [{ x: 0, y: 0 }, harbor.grid, { x: 639, y: 399 }]) {
+      const camera = followMapPoint(view, world, focus);
+      expect(camera.x).toBeGreaterThanOrEqual(0);
+      expect(camera.y).toBeGreaterThanOrEqual(0);
+      expect(camera.x + view.width).toBeLessThanOrEqual(world.width);
+      expect(camera.y + view.height).toBeLessThanOrEqual(world.height);
+      expect(focus.x).toBeGreaterThanOrEqual(camera.x);
+      expect(focus.x).toBeLessThan(camera.x + view.width);
+      expect(focus.y).toBeGreaterThanOrEqual(camera.y);
+      expect(focus.y).toBeLessThan(camera.y + view.height);
+    }
+  });
+
+  it('shows the countdown and lap time only for an active driver, then clears them on exit', () => {
+    document.body.innerHTML = new DOMParser().parseFromString(appHtml, 'text/html').body.innerHTML;
+    const hud = setupRaceHud(document.getElementById('kart-overlay')!);
+    const countdown = document.getElementById('race-countdown')!;
+    const readout = document.getElementById('race-hud')!;
+    const me = makeDriver({ lap: 1 });
+    hud.update(makeSnapshot({ phase: 'countdown', countdown: 3 }), me);
+    expect(countdown.hidden).toBe(false);
+    expect(countdown.textContent).toBe('3');
+    hud.update(makeSnapshot({ phase: 'race', elapsed: 12.5 }), me);
+    expect(countdown.hidden).toBe(true);
+    expect(readout.hidden).toBe(false);
+    expect(readout.textContent).toContain('Lap 2/2');
+    expect(readout.textContent).toContain('0:12.50');
+    hud.update(makeSnapshot({ phase: 'race' }), makeDriver({ mounted: false }));
+    expect(readout.hidden).toBe(true);
+    hud.reset();
+    expect(countdown.hidden).toBe(true);
   });
 });
