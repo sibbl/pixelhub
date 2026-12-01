@@ -5,6 +5,7 @@ import {
   TRACK_HEIGHT,
   drivingSurface,
   nextRaceGate,
+  onPodium,
   surfacePace,
   type Course,
   type Point,
@@ -23,7 +24,6 @@ export const KART_LAPS = 2;
 export const KART_FLEET_SIZE = 50;
 export const KART_COUNTDOWN_MS = 3000;
 export const KART_RACE_TIMEOUT_MS = 120_000;
-export const KART_FINISH_WINDOW_MS = 18_000;
 export const KART_LEADERBOARD_RATE_MAX = 6;
 export const KART_LEADERBOARD_RATE_WINDOW_MS = 5000;
 
@@ -124,9 +124,10 @@ export function stepKartWalk(
   const { dx, dy } = directionFor(input);
   if (dx === 0 && dy === 0) return position;
   const candidateX = stopAtContact(position, 'x', position.x + dx * dt * KART_WALK_SPEED, obstacles, TRACK_KART_CLEARANCE);
-  const x = drivingSurface(course, candidateX, position.y) !== 'blocked' ? candidateX : position.x;
+  const walkable = (x: number, y: number): boolean => onPodium(course, x, y) || drivingSurface(course, x, y) !== 'blocked';
+  const x = walkable(candidateX, position.y) ? candidateX : position.x;
   const candidateY = stopAtContact({ x, y: position.y }, 'y', Math.min(TRACK_HEIGHT, position.y + dy * dt * KART_WALK_SPEED), obstacles, TRACK_KART_CLEARANCE);
-  const y = drivingSurface(course, x, candidateY) !== 'blocked' ? candidateY : position.y;
+  const y = walkable(x, candidateY) ? candidateY : position.y;
   return { x, y };
 }
 

@@ -12,6 +12,7 @@ export interface KartFrameView {
   readonly trails: KartTrails;
   readonly ghost: KartPose | undefined;
   readonly frameAt: number;
+  readonly celebrationAt?: number;
   readonly honks: ReadonlyMap<string, number>;
   readonly onlineSessionId: string | undefined;
   readonly snapshot: KartSnapshot | undefined;
@@ -127,7 +128,7 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
     const { x, y, angle, lift } = view.ghost;
     ctx.save();
     ctx.globalAlpha = 0.43;
-    paintKartSprite(ctx, x, y, angle, '#bbecff', lift, false, localOnlineDriver?.color);
+    paintKartSprite(ctx, x, y, angle, '#bbecff', lift);
     ctx.restore();
     if (localOnlineDriver && Math.hypot(localOnlineDriver.x - x, localOnlineDriver.y - y) > 18) {
       label(ctx, 'PB GHOST', x, y - lift - 10, '#c2e7f6', 7, 'center');
@@ -160,9 +161,22 @@ export function paintKartFrame(ctx: CanvasRenderingContext2D, view: KartFrameVie
       }
     }
   }
-  if (snapshot?.phase === 'podium') {
-    const podiumPlaces = [[0, -11], [-18, -5], [18, -3]];
-    snapshot.podium.forEach((driver, index) => paintDriverSprite(ctx,
-      course.podium.x + podiumPlaces[index][0], course.podium.y + podiumPlaces[index][1], driver.color));
+  if (snapshot?.phase === 'podium' && view.celebrationAt !== undefined) {
+    paintPodiumConfetti(ctx, course, (view.frameAt - view.celebrationAt) / 1000);
+  }
+}
+
+const confettiColors = ['#ffe568', '#ee759e', '#76ded6', '#99b9ff', '#fc9d61'] as const;
+
+function paintPodiumConfetti(ctx: CanvasRenderingContext2D, course: Course, elapsed: number): void {
+  if (elapsed < 0 || elapsed > 3) return;
+  for (let i = 0; i < 56; i++) {
+    const age = elapsed - (i % 7) * 0.13;
+    if (age < 0) continue;
+    const side = i % 2 ? 1 : -1;
+    const rise = (78 + (i * 13) % 70) * age - 80 * age * age;
+    if (rise < 0) continue;
+    const x = course.podium.x + side * (31 - age * (12 + (i * 7) % 40)) + 3 * Math.sin(age * 8 + i);
+    box(ctx, x, course.podium.y - 5 - rise, 1 + Math.abs(Math.cos(i + age * 10)) * 2, 2, confettiColors[i % confettiColors.length]);
   }
 }

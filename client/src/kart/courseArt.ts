@@ -392,6 +392,6 @@ function paintCourse(ctx: CanvasRenderingContext2D, course: Course): void {
   label(ctx, '1', podium.x, podium.y + 5, '#1b2931', 9, 'center');
   label(ctx, '2', podium.x - 18, podium.y + 6, '#182431', 8, 'center');
   label(ctx, '3', podium.x + 18, podium.y + 8, '#182431', 8, 'center');
-  paintBadge(ctx, 'PODIUM', podium.x, podium.y - 18, accent);
+  paintBadge(ctx, 'PODIUM', podium.x, podium.y - 40, accent);
 
 }

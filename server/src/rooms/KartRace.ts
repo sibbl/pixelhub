@@ -1,7 +1,7 @@
 import {
-  IDLE_INPUT, KART_COUNTDOWN_MS, KART_FINISH_WINDOW_MS, KART_LAPS,
+  IDLE_INPUT, KART_COUNTDOWN_MS, KART_LAPS,
   KART_RACE_TIMEOUT_MS, atGrid, atOfficeExit, computeFinishSeconds, draftingKartIds, gridPositions,
-  PLAYER_COLORS, TRACK_KART_CLEARANCE, drivingSurface, sanitizeInput, stepKartDrive, stepKartWalk, trackObstacles,
+  PLAYER_COLORS, TRACK_KART_CLEARANCE, podiumPosition, sanitizeInput, stepKartDrive, stepKartWalk, trackObstacles,
   type Course, type KartFlight, type KartPhase, type KartPlayer, type KartSnapshot,
   type MovementInput, type Point, type RaceStanding,
 } from '@pixelhub/shared';
@@ -23,7 +23,6 @@ export class KartRace {
   private finishes: RaceStanding[] = [];
   private phase: KartPhase = 'lobby';
   private raceStartAt = 0;
-  private firstFinishAt = 0;
   private heatSize = 0;
 
   constructor(readonly course: Course, private readonly fleet: KartFleet, private readonly now = Date.now) {
@@ -127,7 +126,9 @@ export class KartRace {
     this.phase = 'countdown';
     this.raceStartAt = this.now() + KART_COUNTDOWN_MS;
     this.finishes = [];
-    this.firstFinishAt = 0;
+    for (const [id, entrant] of this.entrants) {
+      if (entrant.finished) this.entrants.set(id, { ...entrant, finished: false, finishSeconds: 0 });
+    }
     this.heatSize = this.drivers().length;
     return true;
   }
@@ -149,6 +150,7 @@ export class KartRace {
       this.phase = 'race';
     }
 
+    const alreadyPlaced = this.finishes.length;
     const racers = this.drivers().filter((entrant) => !entrant.finished);
     const drafting = this.phase === 'race' ? draftingKartIds(this.course, racers) : new Set<string>();
     for (const [id, entrant] of this.entrants) {
@@ -168,12 +170,23 @@ export class KartRace {
       this.entrants.set(id, next);
     }
     if (this.phase !== 'race') return null;
+    if (this.finishes.length > alreadyPlaced) {
+      // Two drivers can cross within one tick. Resolve their sub-tick times before placing either.
+      this.finishes.sort((a, b) => a.seconds - b.seconds);
+      for (let index = alreadyPlaced; index < this.finishes.length; index++) {
+        const { id } = this.finishes[index];
+        const finisher = this.entrants.get(id)!;
+        this.fleet.release(this.grid, id, finisher.kartId);
+        this.entrants.set(id, {
+          ...finisher, ...podiumPosition(this.course, index + 1), kartId: 0,
+          input: IDLE_INPUT, boost: 0, drafting: false, lift: 0, flight: undefined,
+        });
+      }
+    }
     const drivers = this.drivers();
-    if (drivers.some((entrant) => !entrant.finished) && now - this.raceStartAt < KART_RACE_TIMEOUT_MS &&
-        (!this.firstFinishAt || now - this.firstFinishAt < KART_FINISH_WINDOW_MS)) return null;
+    if (drivers.length && now - this.raceStartAt < KART_RACE_TIMEOUT_MS) return null;
 
     this.phase = 'podium';
-    this.finishes.sort((a, b) => a.seconds - b.seconds);
     for (const entrant of drivers) this.returnToGrid(entrant);
     this.updateGrid();
     return this.finishes;
@@ -183,27 +196,12 @@ export class KartRace {
     const result = stepKartDrive(this.course, entrant, entrant.input, dt, true, drafting, obstacles);
     const updated: Entrant = { ...entrant, ...result.state, drafting };
     if (!result.crossedLap || updated.lap !== KART_LAPS) return updated;
-    if (!this.firstFinishAt) this.firstFinishAt = now;
     const seconds = computeFinishSeconds((now - this.raceStartAt) / 1000, dt, result.finishFraction);
     const fraction = result.finishFraction ?? 1;
     const x = entrant.x + (updated.x - entrant.x) * fraction;
     const y = entrant.y + (updated.y - entrant.y) * fraction;
     this.finishes.push({ id: updated.id, name: updated.name, color: updated.color, seconds, x, y });
-    const parking = this.finishParking(obstacles) ?? { x, y };
-    return { ...updated, ...parking, finished: true, finishSeconds: seconds, boost: 0, drafting: false };
-  }
-
-  /** A stationary finisher must leave the line clear for the rest of the field. */
-  private finishParking(obstacles: readonly Point[]): Point | undefined {
-    const { stand } = this.course;
-    for (const dy of [27, -25, 42, -40]) {
-      for (let dx = -50; dx <= 50; dx += 16) {
-        const x = stand.x + dx;
-        const y = stand.y + dy;
-        if (drivingSurface(this.course, x, y) === this.course.offroadSurface &&
-            obstacles.every((p) => Math.hypot(p.x - x, p.y - y) >= TRACK_KART_CLEARANCE)) return { x, y };
-      }
-    }
+    return { ...updated, finished: true, finishSeconds: seconds };
   }
 
   snapshot(): KartSnapshot {

@@ -90,7 +90,13 @@ body.embedded .race-invite { display: none; }
 }
 #race-time { color: var(--teal); font-variant-numeric: tabular-nums; }
 #race-countdown { font: 700 3rem/1 ui-monospace, monospace; color: var(--accent); pointer-events: none; }
-#kart-results { pointer-events: none; }
+#kart-results {
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  transform: none;
+  max-width: calc(100% - 78px);
+  pointer-events: none;
+}
 #podium { margin-top: 6px; padding-left: 20px; font-variant-numeric: tabular-nums; }
 
 .kart-panel {

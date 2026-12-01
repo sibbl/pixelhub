@@ -142,7 +142,7 @@ describe('online kart HUD state & prediction', () => {
     const finishedDuringRace = makeSnapshot({
       phase: 'race',
       drivers: [
-        makeDriver({ id: 'p1', finished: true, finishSeconds: 24.12 }),
+        makeDriver({ id: 'p1', finished: true, mounted: false, kartId: 0, finishSeconds: 24.12 }),
         makeDriver({ id: 'p2', name: 'Bert', finished: false }),
       ],
     });

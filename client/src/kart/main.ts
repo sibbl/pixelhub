@@ -92,6 +92,7 @@ export function startKartSession(root: HTMLElement, launch: KartLaunch, onExit: 
   let rosterKey = '';
   let frameId = 0;
   let frameAt = performance.now();
+  let celebrationAt: number | undefined;
 
   function ensureAudio(): void {
     try {
@@ -151,6 +152,7 @@ export function startKartSession(root: HTMLElement, launch: KartLaunch, onExit: 
   }
 
   function reset(message: string): void {
+    celebrationAt = undefined;
     snapshot = undefined;
     hud = undefined;
     recorder = undefined;
@@ -187,6 +189,7 @@ export function startKartSession(root: HTMLElement, launch: KartLaunch, onExit: 
     const previous = snapshot;
     const previousMe = previous?.drivers.find((p) => p.id === id);
     snapshot = next;
+    if (previousMe?.mounted && me.finished && !me.mounted) clearInput();
     predictor.reconcile(next, room.sessionId);
     const near = atGrid(course, me.x, me.y);
     hud = deriveOnlineHudState(next, me.id, near)!;
@@ -202,7 +205,11 @@ export function startKartSession(root: HTMLElement, launch: KartLaunch, onExit: 
         audio?.cue('go');
         recorder = next.heatSize === 1 && me.mounted ? new GhostRecorder(previousMe ?? me) : undefined;
       }
-      if (next.phase === 'podium') audio?.cue('finish');
+      celebrationAt = undefined;
+      if (previous?.phase === 'race' && next.phase === 'podium' && next.podium.length) {
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) celebrationAt = performance.now();
+        audio?.cue('finish');
+      }
     }
     if (next.phase === 'race' && me.mounted) recorder?.record(next.elapsed, me);
     if (next.phase === 'podium' && recorder) {
@@ -346,7 +353,7 @@ export function startKartSession(root: HTMLElement, launch: KartLaunch, onExit: 
     ctx.setTransform(1, 0, 0, 1, -camera.x, -camera.y);
     for (const [id, at] of honks) if (now - at >= HORN_FLASH_MS) honks.delete(id);
     paintKartFrame(ctx, {
-      course, trackLayer, trails, frameAt, honks,
+      course, trackLayer, trails, frameAt, honks, celebrationAt,
       ghost: ghost && phase === 'race' && snapshot?.heatSize === 1 ? ghostAt(ghost, snapshot.elapsed) : undefined,
       onlineSessionId: room?.sessionId, snapshot: rendered,
     });

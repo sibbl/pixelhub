@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { KART_COUNTDOWN_MS, KART_RACE_TIMEOUT_MS, TRACK_KART_CLEARANCE, courses, gridPositions, type Course } from '@pixelhub/shared';
+import { KART_COUNTDOWN_MS, KART_RACE_TIMEOUT_MS, TRACK_KART_CLEARANCE, courses, gridPositions, podiumPosition, type Course } from '@pixelhub/shared';
 import { KartRace } from '../src/rooms/KartRace';
 import { KartFleet } from '../src/rooms/kartFleet';
 
@@ -236,9 +236,25 @@ it.each(courses)('two drivers complete two valid laps on $name', (course) => {
   expect(race.start('a')).toBe(true);
   now += KART_COUNTDOWN_MS;
   const line = racingLines[course.id];
+  let firstId: string | undefined;
+  let walkedX = 0;
   for (let tick = 0; tick < 6000; tick++) {
     const state = race.snapshot();
     if (state.phase === 'podium') break;
+    const winner = state.drivers.find((p) => p.finished);
+    if (winner && !firstId) {
+      firstId = winner.id;
+      expect(winner).toMatchObject({ ...podiumPosition(course, 1), kartId: 0, mounted: false });
+      expect(state.parked).toEqual([]);
+      // The trailing racer keeps the full race clock. Check the winner can walk off and stay there.
+      now += 20_000;
+      race.input(winner.id, { right: true });
+      for (let i = 0; i < 10; i++) step(50);
+      race.input(winner.id, {});
+      walkedX = race.snapshot().drivers.find((p) => p.id === firstId)!.x;
+      expect(walkedX).toBeGreaterThan(course.podium.x + 32);
+      expect(race.snapshot().phase).toBe('race');
+    }
     for (const runner of racers) {
       const p = state.drivers.find((d) => d.id === runner.id)!;
       // Give the following kart space, then steer from each driver's own position.
@@ -268,4 +284,11 @@ it.each(courses)('two drivers complete two valid laps on $name', (course) => {
     expect(runner.jumps.size).toBe(course.ramps?.length ?? 0);
   }
   expect(finish.podium).toHaveLength(2);
+  expect(finish.podium[0].id).toBe(firstId);
+  expect(finish.drivers).toHaveLength(2);
+  expect(finish.drivers.find((p) => p.id === firstId)?.x).toBe(walkedX);
+  expect(finish.drivers.find((p) => p.id === finish.podium[1].id)).toMatchObject({
+    ...podiumPosition(course, 2), mounted: false, kartId: 0,
+  });
+  expect(finish.parked).toHaveLength(6);
 });

@@ -18,7 +18,7 @@ export function setupRaceHud(root: HTMLElement) {
   }
 
   function update(snapshot: KartSnapshot, me: KartPlayer): void {
-    hud.hidden = !me.mounted || snapshot.phase !== 'race';
+    hud.hidden = (!me.mounted && !me.finished) || snapshot.phase !== 'race';
     if (!hud.hidden) {
       const caption = me.finished ? 'Finished' : `Lap ${Math.min(KART_LAPS, me.lap + 1)}/${KART_LAPS}`;
       if (lap.textContent !== caption) lap.textContent = caption;

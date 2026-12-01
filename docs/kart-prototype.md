@@ -18,7 +18,7 @@ You arrive on foot at **Entry**. At the start line, press **X** or tap **Get in 
 
 - Confirmation locks the field and starts a three-second countdown. One seated driver starts a solo race. Up to six start side by side. People on foot can watch.
 - Signups after confirmation enter the queue for the next heat. **Leave queue** cancels a signup. If every starter withdraws during the countdown, the lobby reopens and the next group chooses when to start.
-- Finishers park beside the grandstand to keep the finish line clear. When the heat ends, karts return to the grid and waiting drivers get first choice. An unstarted reservation can pass to a waiting driver after 90 seconds.
+- Crossing the finish line checks the kart in and moves the driver to the podium on foot. The top three take the steps, with places four to six in front. You can walk away immediately. When the heat ends, the podium celebrates with confetti and a victory fanfare, and waiting drivers get first choice of karts. An unstarted reservation can pass to a waiting driver after 90 seconds.
 
 The circuit fills the office map area, with the same chat and touch joystick. The camera follows your avatar or kart. To follow another driver while on foot, open **Track options (⋯)** and choose **Watch race**. Moving brings the camera back to you.
 
@@ -36,7 +36,7 @@ On foot you can explore the track and infield. Water, lava and solid scenery blo
 
 Race counterclockwise for two laps. Invisible checkpoints cover the full road and eight pixels of shoulder on either side. Cross them in order and in the racing direction. Drive over arrows for a boost. Following a moving kart closely in the same lane on asphalt gives a slipstream speed bonus. Grass, ash and sand leave tire tracks and debris. Water jumps throw spray at takeoff and landing.
 
-The server validates movement, checkpoints, times and results. A heat ends when all drivers finish or withdraw, 18 seconds after the first finish, or at the two-minute time limit. Disconnecting immediately releases your kart. PixelHub reconnects automatically. The office keeps your place for 12 seconds, then offers a fresh spawn in your outfit. A lost circuit connection returns you to the same course on foot. Mount a kart to enter another heat.
+The server validates movement, checkpoints, times and results. A heat ends when all drivers finish or withdraw, or at the two-minute time limit. Disconnecting immediately releases your kart. PixelHub reconnects automatically. The office keeps your place for 12 seconds, then offers a fresh spawn in your outfit. A lost circuit connection returns you to the same course on foot. Mount a kart to enter another heat.
 
 ## Presence, ghosts and scores
 

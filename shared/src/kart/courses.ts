@@ -298,10 +298,23 @@ export function isWater(course: Course, x: number, y: number): boolean {
   return waterDetectors[course.id](course, x, y);
 }
 
+// The first three finishers stand on the steps. The other three gather in front.
+const podiumOffsets = [[0, -14], [-18, -8], [18, -5], [-18, 12], [0, 12], [18, 12]] as const;
+
+export function podiumPosition(course: Course, place: number): Point {
+  const [dx, dy] = podiumOffsets[place - 1];
+  return { x: course.podium.x + dx, y: course.podium.y + dy };
+}
+
+export function onPodium(course: Course, x: number, y: number): boolean {
+  const podium = course.podium;
+  return Math.abs(x - podium.x) < 32 && y > podium.y - 16 && y < podium.y + 14;
+}
+
 function isBlockedScenery(course: Course, x: number, y: number): boolean {
-  const { stand, podium } = course;
+  const { stand } = course;
   if (Math.abs(x - stand.x) < 78 && y > stand.y - 10 && y < stand.y + 19) return true;
-  if (Math.abs(x - podium.x) < 32 && y > podium.y - 16 && y < podium.y + 14) return true;
+  if (onPodium(course, x, y)) return true;
   if (course.cones.some((cone) => (x - cone.x) ** 2 + (y - cone.y) ** 2 < 10 ** 2)) return true;
   if (course.barriers.some((barrier) => (x - barrier.x) ** 2 + (y - barrier.y) ** 2 < 10 ** 2)) return true;
   if (course.braziers?.some((brazier) => Math.abs(x - brazier.x) < 9 && Math.abs(y - brazier.y) < 6)) return true;

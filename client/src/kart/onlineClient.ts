@@ -106,8 +106,8 @@ export function deriveOnlineHudState(
     phase: 'walk', buttonLabel: 'Leave queue', action: KartMessageType.Dismount,
   };
   if (!me.mounted && !open) return {
-    phase: 'walk', action: isNearGrid ? KartMessageType.Enroll : undefined,
-    buttonLabel: 'Join next race',
+    phase: me.finished ? 'finished' : 'walk', action: isNearGrid ? KartMessageType.Enroll : undefined,
+    buttonLabel: me.finished && !isNearGrid ? 'Finished' : 'Join next race',
   };
   if (open) {
     return {
@@ -161,8 +161,7 @@ export class KartOnlinePredictor {
     const modeChanged =
       !this.localDrive ||
       this.localMounted !== me.mounted ||
-      this.lastPhase !== snapshot.phase ||
-      me.finished;
+      this.lastPhase !== snapshot.phase;
 
     const drift = this.localDrive ? Math.hypot(me.x - this.localDrive.x, me.y - this.localDrive.y) : Infinity;
 
